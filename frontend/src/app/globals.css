@@ -1,0 +1,147 @@
+@import "tw-animate-css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Apple "tight" tracking helper for display sizes when not using a token */
+  .tracking-apple {
+    letter-spacing: -0.01em;
+  }
+}
+
+@layer base {
+  .theme {
+    --font-heading: var(--font-display);
+    --font-sans: var(--font-sans);
+  }
+
+  :root {
+    /* shadcn surface tokens — mapped to Apple DESIGN.md palette */
+    /* Canvas + parchment */
+    --background: oklch(1 0 0); /* #ffffff Pure White */
+    --foreground: oklch(0.21 0.005 285); /* #1d1d1f Near-Black Ink */
+
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.21 0.005 285);
+
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.21 0.005 285);
+
+    /* Primary = Apple Action Blue #0066cc */
+    --primary: oklch(0.546 0.171 256.21);
+    --primary-foreground: oklch(1 0 0);
+
+    /* Secondary = Parchment #f5f5f7 */
+    --secondary: oklch(0.969 0.001 286.38);
+    --secondary-foreground: oklch(0.21 0.005 285);
+
+    /* Muted = Pearl Button #fafafc */
+    --muted: oklch(0.983 0.002 286.38);
+    --muted-foreground: oklch(0.55 0 0); /* #7a7a7a ink-muted-48 */
+
+    /* Accent = same parchment family */
+    --accent: oklch(0.969 0.001 286.38);
+    --accent-foreground: oklch(0.21 0.005 285);
+
+    --destructive: oklch(0.577 0.245 27.325);
+
+    /* Border = Hairline #e0e0e0 */
+    --border: oklch(0.91 0 0);
+    --input: oklch(0.91 0 0);
+
+    /* Ring = Focus Blue #0071e3 */
+    --ring: oklch(0.568 0.184 256.27);
+
+    --chart-1: oklch(0.546 0.171 256.21);
+    --chart-2: oklch(0.667 0.18 244.5);
+    --chart-3: oklch(0.21 0.005 285);
+    --chart-4: oklch(0.55 0 0);
+    --chart-5: oklch(0.91 0 0);
+
+    /* Apple uses 18px (rounded.lg) on utility cards — match the radius scale */
+    --radius: 0.5rem;
+
+    --sidebar: oklch(0.969 0.001 286.38);
+    --sidebar-foreground: oklch(0.21 0.005 285);
+    --sidebar-primary: oklch(0.546 0.171 256.21);
+    --sidebar-primary-foreground: oklch(1 0 0);
+    --sidebar-accent: oklch(0.983 0.002 286.38);
+    --sidebar-accent-foreground: oklch(0.21 0.005 285);
+    --sidebar-border: oklch(0.91 0 0);
+    --sidebar-ring: oklch(0.568 0.184 256.27);
+  }
+
+  .dark {
+    /* Dark mode = Apple dark tile palette */
+    --background: oklch(0.235 0.002 286.38); /* #272729 surface-tile-1 */
+    --foreground: oklch(1 0 0);
+
+    --card: oklch(0.246 0.002 286.38); /* #2a2a2c surface-tile-2 */
+    --card-foreground: oklch(1 0 0);
+
+    --popover: oklch(0.246 0.002 286.38);
+    --popover-foreground: oklch(1 0 0);
+
+    /* Sky Link Blue #2997ff for dark surfaces */
+    --primary: oklch(0.7 0.16 248.5);
+    --primary-foreground: oklch(0.21 0.005 285);
+
+    --secondary: oklch(0.225 0.002 286.38); /* #252527 surface-tile-3 */
+    --secondary-foreground: oklch(1 0 0);
+
+    --muted: oklch(0.225 0.002 286.38);
+    --muted-foreground: oklch(0.85 0 0); /* #cccccc body-muted */
+
+    --accent: oklch(0.246 0.002 286.38);
+    --accent-foreground: oklch(1 0 0);
+
+    --destructive: oklch(0.704 0.191 22.216);
+
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.7 0.16 248.5);
+
+    --chart-1: oklch(0.7 0.16 248.5);
+    --chart-2: oklch(0.667 0.18 244.5);
+    --chart-3: oklch(1 0 0);
+    --chart-4: oklch(0.85 0 0);
+    --chart-5: oklch(0.55 0 0);
+
+    --sidebar: oklch(0.235 0.002 286.38);
+    --sidebar-foreground: oklch(1 0 0);
+    --sidebar-primary: oklch(0.7 0.16 248.5);
+    --sidebar-primary-foreground: oklch(0.21 0.005 285);
+    --sidebar-accent: oklch(0.246 0.002 286.38);
+    --sidebar-accent-foreground: oklch(1 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.7 0.16 248.5);
+  }
+
+  * {
+    @apply border-border;
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss03", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  /* Apple body default — 17px / 1.44 / -0.374px (Inter substitute tweak per DESIGN.md) */
+  p {
+    font-size: 17px;
+    line-height: 1.44;
+    letter-spacing: -0.01em;
+  }
+}

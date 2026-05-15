@@ -1,0 +1,178 @@
+export type Role = "user" | "admin";
+
+export interface AchievementTier {
+  key: string;
+  label: string;
+  minPoints: number;
+}
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  username: string | null;
+  displayName: string;
+  role: Role;
+  contributionPoints: number;
+  avatarUrl: string | null;
+  age: number | null;
+  address: string | null;
+  achievement: AchievementTier;
+  created: string;
+}
+
+export interface AuthResult {
+  token: string;
+  user: PublicUser;
+}
+
+export type VocabularyLevel = "beginner" | "intermediate" | "advanced";
+export type VocabularyStatus = "pending" | "approved" | "hidden" | "rejected";
+
+export interface Vocabulary {
+  id: string;
+  word: string;
+  phonetic: string | null;
+  partOfSpeech: string | null;
+  meaning: string;
+  example: string | null;
+  level: VocabularyLevel;
+  topic: string | null;
+  status: VocabularyStatus;
+  reportCount: number;
+  authorId: string | null;
+  created: string;
+  modified: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface FlashcardDue {
+  progress: {
+    id: string;
+    box: number;
+    correctStreak: number;
+    totalReviews: number;
+    nextReviewAt: string;
+    lastReviewedAt: string | null;
+    mastered: boolean;
+    vocabularyId: string;
+  };
+  vocabulary: Vocabulary;
+}
+
+export interface FlashcardStats {
+  total: number;
+  mastered: number;
+  dueToday: number;
+  byBox: Record<number, number>;
+}
+
+export interface NotebookItem {
+  id: string;
+  userId: string;
+  vocabularyId: string;
+  note: string | null;
+  created: string;
+  vocabulary: Vocabulary;
+}
+
+// ── Reports ────────────────────────────────────────────────────────────────
+export type ReportReason =
+  | "incorrect"
+  | "offensive"
+  | "spam"
+  | "duplicate"
+  | "other";
+
+export type ReportStatus = "open" | "resolved" | "dismissed";
+
+export interface VocabularyReport {
+  id: string;
+  userId: string;
+  vocabularyId: string;
+  reason: ReportReason;
+  detail: string | null;
+  status: ReportStatus;
+  created: string;
+  user?: PublicUser;
+  vocabulary?: Vocabulary;
+}
+
+// ── Exams ──────────────────────────────────────────────────────────────────
+export type ExamLevel = "beginner" | "intermediate" | "advanced";
+export type AttemptStatus = "in_progress" | "submitted" | "expired";
+
+export interface Exam {
+  id: string;
+  title: string;
+  description: string | null;
+  level: ExamLevel;
+  topic: string | null;
+  questionCount: number;
+  choicesPerQuestion: number;
+  durationSec: number;
+  isPublished: boolean;
+  authorId: string | null;
+  created: string;
+  modified: string;
+}
+
+export interface ExamQuestionSnapshot {
+  vocabularyId: string;
+  prompt: string;
+  phonetic: string | null;
+  choices: string[];
+  /** -1 while the attempt is in progress (hidden by the server). */
+  correctIndex: number;
+}
+
+// ── Arena (Socket.IO 1v1) ──────────────────────────────────────────────────
+export interface ArenaQuestionPayload {
+  index: number;
+  vocabularyId: string;
+  prompt: string;
+  phonetic: string | null;
+  choices: string[];
+  questionDurationMs: number;
+}
+
+export interface ArenaMatchFoundPayload {
+  matchId: string;
+  opponent: { userId: string; displayName: string };
+  totalQuestions: number;
+  matchDurationMs: number;
+  questionDurationMs: number;
+}
+
+export interface ArenaEndPayload {
+  matchId: string;
+  scores: {
+    userId: string;
+    displayName: string;
+    correct: number;
+    totalTimeMs: number;
+  }[];
+  winnerUserId: string | null;
+  reason: string | null;
+}
+
+export interface ExamAttempt {
+  id: string;
+  userId: string;
+  examId: string;
+  questions: ExamQuestionSnapshot[];
+  answers: number[];
+  score: number;
+  correctCount: number;
+  status: AttemptStatus;
+  startedAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  user?: PublicUser;
+}

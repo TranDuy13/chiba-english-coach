@@ -1,0 +1,135 @@
+import { apiPost } from "@/lib/api";
+import type {
+  Exam,
+  ExamAttempt,
+  ExamLevel,
+  FlashcardDue,
+  FlashcardStats,
+  NotebookItem,
+  PaginatedResult,
+  PublicUser,
+  ReportReason,
+  ReportStatus,
+  Vocabulary,
+  VocabularyReport,
+} from "@/lib/types";
+
+export const userService = {
+  me: () => apiPost<PublicUser>("/users/me"),
+  leaderboard: (limit = 20) =>
+    apiPost<PublicUser[]>("/users/leaderboard", { limit }),
+  updateMe: (patch: Partial<PublicUser>) =>
+    apiPost<PublicUser>("/users/updateMe", patch),
+  adminGetPage: (filter: Record<string, unknown>) =>
+    apiPost<PaginatedResult<PublicUser>>("/users/getPage", filter),
+};
+
+export const vocabularyService = {
+  getPage: (filter: Record<string, unknown>) =>
+    apiPost<PaginatedResult<Vocabulary>>("/vocabulary/getPage", filter),
+  getById: (id: string) =>
+    apiPost<Vocabulary>("/vocabulary/getById/" + id, { id }),
+  sample: (limit = 20, opts: { topic?: string; level?: string } = {}) =>
+    apiPost<Vocabulary[]>("/vocabulary/sample", { limit, ...opts }),
+  create: (input: {
+    word: string;
+    meaning: string;
+    phonetic?: string;
+    partOfSpeech?: string;
+    example?: string;
+    level?: string;
+    topic?: string;
+  }) => apiPost<Vocabulary>("/vocabulary/create", input),
+  update: (id: string, patch: Partial<Vocabulary>) =>
+    apiPost<Vocabulary>("/vocabulary/update/" + id, { id, ...patch }),
+  delete: (id: string) =>
+    apiPost<{ deleted: boolean }>("/vocabulary/delete/" + id, { id }),
+  moderate: (id: string, action: "approve" | "reject" | "hide" | "restore") =>
+    apiPost<Vocabulary>("/vocabulary/moderate", { id, action }),
+};
+
+export const flashcardService = {
+  due: (limit = 20) => apiPost<FlashcardDue[]>("/flashcard/due", { limit }),
+  add: (vocabularyIds: string[]) =>
+    apiPost<unknown>("/flashcard/add", { vocabularyIds }),
+  review: (vocabularyId: string, result: "correct" | "wrong") =>
+    apiPost<unknown>("/flashcard/review", { vocabularyId, result }),
+  stats: () => apiPost<FlashcardStats>("/flashcard/stats"),
+  seed: (sampleSize = 20) =>
+    apiPost<{ added: number }>("/flashcard/seed", { sampleSize }),
+  timeseries: (days = 30) =>
+    apiPost<{ date: string; reviewed: number; mastered: number }[]>(
+      "/flashcard/timeseries",
+      { days },
+    ),
+};
+
+export const notebookService = {
+  list: (page = 1, limit = 20) =>
+    apiPost<PaginatedResult<NotebookItem>>("/notebook/list", { page, limit }),
+  add: (vocabularyId: string, note?: string) =>
+    apiPost<NotebookItem>("/notebook/add", { vocabularyId, note }),
+  remove: (vocabularyId: string) =>
+    apiPost<{ removed: boolean }>("/notebook/remove", { vocabularyId }),
+  has: (vocabularyId: string) =>
+    apiPost<{ exists: boolean }>("/notebook/has", { vocabularyId }),
+};
+
+export const reportService = {
+  create: (input: {
+    vocabularyId: string;
+    reason: ReportReason;
+    detail?: string;
+  }) =>
+    apiPost<{ created: boolean; reportCount: number; hidden: boolean }>(
+      "/report/create",
+      input,
+    ),
+  adminList: (filter: { page?: number; limit?: number; status?: ReportStatus }) =>
+    apiPost<PaginatedResult<VocabularyReport>>("/report/list", filter),
+  adminResolve: (reportId: string, status: ReportStatus) =>
+    apiPost<VocabularyReport>("/report/resolve", { reportId, status }),
+};
+
+export const examService = {
+  list: (filter: Record<string, unknown>) =>
+    apiPost<PaginatedResult<Exam>>("/exam/list", filter),
+  getById: (id: string) => apiPost<Exam>("/exam/getById", { id }),
+
+  adminGetPage: (filter: Record<string, unknown>) =>
+    apiPost<PaginatedResult<Exam>>("/exam/adminGetPage", filter),
+  create: (input: {
+    title: string;
+    description?: string;
+    level?: ExamLevel;
+    topic?: string;
+    questionCount?: number;
+    choicesPerQuestion?: number;
+    durationSec?: number;
+    isPublished?: boolean;
+  }) => apiPost<Exam>("/exam/create", input),
+  update: (input: {
+    id: string;
+    title?: string;
+    description?: string;
+    level?: ExamLevel;
+    topic?: string;
+    questionCount?: number;
+    choicesPerQuestion?: number;
+    durationSec?: number;
+    isPublished?: boolean;
+  }) => apiPost<Exam>("/exam/update", input),
+  delete: (id: string) =>
+    apiPost<{ deleted: boolean }>("/exam/delete", { id }),
+
+  start: (examId: string) =>
+    apiPost<ExamAttempt>("/exam/startAttempt", { examId }),
+  getAttempt: (attemptId: string) =>
+    apiPost<ExamAttempt>("/exam/getAttempt", { attemptId }),
+  submit: (attemptId: string, answers: number[]) =>
+    apiPost<ExamAttempt>("/exam/submitAttempt", { attemptId, answers }),
+  myAttempts: (examId?: string) =>
+    apiPost<ExamAttempt[]>("/exam/myAttempts", { examId }),
+  leaderboard: (examId: string, limit = 20) =>
+    apiPost<ExamAttempt[]>("/exam/leaderboard", { examId, limit }),
+};
