@@ -117,6 +117,14 @@ export class ArenaService {
   private readonly socketToMatch = new Map<string, string>();
   /** Reverse index: socketId → queue position (for cancellation). */
   private readonly socketsInQueue = new Set<string>();
+  /**
+   * Per-user LRU of recently-played vocabularyIds. Prevents the same words
+   * from showing up across consecutive matches — `generateQuestions` excludes
+   * the union of both players' recent IDs from the random pool.
+   * Capped at `RECENT_HISTORY` per user.
+   */
+  private readonly recentByUser = new Map<string, string[]>();
+  private static readonly RECENT_HISTORY = 40;
 
   constructor(
     private readonly vocabularyService: VocabularyService,
@@ -154,7 +162,7 @@ export class ArenaService {
     this.queue.splice(this.queue.indexOf(opponent), 1);
     this.socketsInQueue.delete(opponent.socketId);
 
-    const questions = await this.generateQuestions();
+    const questions = await this.generateQuestions([opponent, player]);
     if (questions.length < QUESTION_COUNT) {
       // Not enough vocab — put opponent back, signal queued so user retries later.
       this.queue.unshift(opponent);
@@ -492,17 +500,71 @@ export class ArenaService {
     };
   }
 
-  private async generateQuestions(): Promise<ArenaQuestion[]> {
-    const pool = await this.vocabularyService.sampleApproved(
-      Math.max(QUESTION_COUNT * 3, QUESTION_COUNT),
+  /**
+   * Append `ids` to the per-user LRU. Newest at the back. Old entries beyond
+   * `RECENT_HISTORY` are evicted.
+   */
+  private markRecent(userId: string, ids: string[]): void {
+    if (ids.length === 0) return;
+    const dedup = new Set(ids);
+    const prior = (this.recentByUser.get(userId) ?? []).filter(
+      (id) => !dedup.has(id),
     );
+    const merged = [...prior, ...ids];
+    if (merged.length > ArenaService.RECENT_HISTORY) {
+      merged.splice(0, merged.length - ArenaService.RECENT_HISTORY);
+    }
+    this.recentByUser.set(userId, merged);
+  }
+
+  /**
+   * Sample 5 questions + per-question distractors for the given match-up.
+   *
+   * Strategy to avoid repeating words across consecutive matches:
+   * 1. Pull recent vocabularyIds from BOTH players (LRU `recentByUser`).
+   * 2. Ask Postgres for a *large* random pool (≥ 50) that EXCLUDES those IDs.
+   * 3. Fall back to no exclusion if the corpus is too small after filtering.
+   * 4. Slice the first 5 of the random pool as the questions; the remaining
+   *    rows act as the distractor pool (shuffled fresh per question).
+   *
+   * Also records the picked vocabularyIds back into both players' LRU so the
+   * NEXT match excludes them too.
+   */
+  private async generateQuestions(
+    players: [ArenaPlayer, ArenaPlayer],
+  ): Promise<ArenaQuestion[]> {
+    const exclude = new Set<string>();
+    for (const p of players) {
+      for (const id of this.recentByUser.get(p.userId) ?? []) exclude.add(id);
+    }
+    const excludeIds = Array.from(exclude);
+    // Generous pool size — wider than `QUESTION_COUNT * 3` so distractors stay
+    // varied even when the corpus is small.
+    const POOL_SIZE = Math.max(50, QUESTION_COUNT * 8);
+
+    let pool = await this.vocabularyService.sampleApproved(POOL_SIZE, {
+      excludeIds: excludeIds.length > 0 ? excludeIds : undefined,
+    });
+
+    // Fallback: if exclusion left us starved, drop the exclusion list.
+    if (pool.length < QUESTION_COUNT) {
+      pool = await this.vocabularyService.sampleApproved(POOL_SIZE);
+    }
     if (pool.length < QUESTION_COUNT) {
       this.logger.warn("Arena: vocabulary pool too small");
       return [];
     }
-    const picks = pool.slice(0, QUESTION_COUNT);
+
+    // Final defensive shuffle so the slice isn't deterministic.
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    const picks = shuffled.slice(0, QUESTION_COUNT);
+
+    // Mark what we picked so the next match for these users avoids them.
+    const pickedIds = picks.map((v) => v.id);
+    for (const p of players) this.markRecent(p.userId, pickedIds);
+
     return picks.map((vocab: VocabularyEntity) => {
-      const distractors = pool
+      const distractors = shuffled
         .filter((v) => v.id !== vocab.id && v.meaning !== vocab.meaning)
         .sort(() => Math.random() - 0.5)
         .slice(0, CHOICES_PER_QUESTION - 1)

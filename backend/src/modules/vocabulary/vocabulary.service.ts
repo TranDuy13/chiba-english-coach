@@ -175,10 +175,21 @@ export class VocabularyService extends BasePostgresService<
     }
   }
 
-  /** Returns a stable random page of approved entries for flashcard sessions. */
+  /**
+   * Random sample of approved vocabulary rows.
+   *
+   * Use `excludeIds` to bias the result away from words the caller has
+   * already shown to the user recently (e.g. Arena keeps a per-player
+   * "seen lately" set so consecutive matches don't keep recycling the
+   * same words).
+   */
   async sampleApproved(
     limit: number,
-    opts: { topic?: string; level?: string } = {},
+    opts: {
+      topic?: string;
+      level?: string;
+      excludeIds?: string[];
+    } = {},
   ): Promise<VocabularyEntity[]> {
     const qb = this.ormRepo
       .createQueryBuilder("v")
@@ -187,6 +198,11 @@ export class VocabularyService extends BasePostgresService<
 
     if (opts.topic) qb.andWhere("v.topic = :t", { t: opts.topic });
     if (opts.level) qb.andWhere("v.level = :l", { l: opts.level });
+    if (opts.excludeIds && opts.excludeIds.length > 0) {
+      qb.andWhere("v.id NOT IN (:...excludeIds)", {
+        excludeIds: opts.excludeIds,
+      });
+    }
 
     return qb.orderBy("RANDOM()").limit(limit).getMany();
   }

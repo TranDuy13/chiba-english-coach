@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { flashcardService } from "@/lib/services";
 import { PageHero } from "@/components/shell/page-hero";
+import { StreakHeatmap } from "@/components/learn/streak-heatmap";
 import { TrendingUp } from "lucide-react";
 import type { FlashcardStats } from "@/lib/types";
 import { ApiError } from "@/lib/api";
@@ -107,6 +108,16 @@ export default function AnalyticsPage() {
           value={totals.avg}
           hint="Lượt ôn trên các ngày học"
         />
+      </section>
+
+      <section className="mt-lg rounded-apple-lg border border-apple-hairline bg-background p-md">
+        <h2 className="px-2 pt-2 text-tagline">Heatmap chuỗi học</h2>
+        <p className="px-2 pb-md text-fine-print text-muted-foreground">
+          Mỗi ô là một ngày — ô đậm hơn nghĩa là ôn nhiều thẻ hơn.
+        </p>
+        <div className="px-2">
+          <StreakHeatmap weeks={26} />
+        </div>
       </section>
 
       <section className="mt-lg rounded-apple-lg border border-apple-hairline bg-background p-md">

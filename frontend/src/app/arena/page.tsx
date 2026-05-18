@@ -587,37 +587,11 @@ function QuestionBreakdown({
           return (
             <li
               key={q.index}
-              className="rounded-apple-lg border max-sm:max-w-[300px] border-apple-hairline bg-background/80 backdrop-blur p-md"
+              className="rounded-apple-lg border border-apple-hairline bg-background/80 backdrop-blur p-md"
             >
-              <button
-                type="button"
-                onClick={() => void saveOne(q.vocabularyId, q.prompt)}
-                disabled={isSaved}
-                title={
-                  isSaved ? "Đã có trong sổ tay" : "Lưu vào sổ tay để ôn lại"
-                }
-                className={`inline-flex items-center gap-1 rounded-apple-pill border px-2 py-0.5 text-fine-print font-semibold transition-colors active:scale-95 ${
-                  isSaved
-                    ? "border-rose-400/60 bg-rose-500/15 text-rose-600 dark:text-rose-300 cursor-default"
-                    : meWrong
-                      ? "border-rose-400/60 bg-rose-500 text-white hover:bg-rose-600"
-                      : "border-apple-hairline bg-background hover:bg-muted"
-                }`}
-              >
-                {isSaved ? (
-                  <>
-                    <Check className="size-3" />
-                    Đã lưu
-                  </>
-                ) : (
-                  <>
-                    <Plus className="size-3" />
-                    Sổ tay
-                  </>
-                )}
-              </button>
-              <header className="flex items-start justify-between gap-2 flex-wrap">
-                <p className="text-body-strong flex-1 min-w-0">
+              {/* Title row — title always first, save button on the right with shrink-0 */}
+              <header className="flex items-start justify-between gap-2">
+                <p className="text-body-strong flex-1 min-w-0 break-words">
                   <span className="text-muted-foreground mr-1">
                     {q.index + 1}.
                   </span>
@@ -628,12 +602,44 @@ function QuestionBreakdown({
                     </span>
                   )}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => void saveOne(q.vocabularyId, q.prompt)}
+                  disabled={isSaved}
+                  title={
+                    isSaved
+                      ? "Đã có trong sổ tay"
+                      : "Lưu vào sổ tay để ôn lại"
+                  }
+                  className={`shrink-0 inline-flex items-center gap-1 rounded-apple-pill border px-2 py-0.5 text-fine-print font-semibold transition-colors active:scale-95 whitespace-nowrap ${
+                    isSaved
+                      ? "border-rose-400/60 bg-rose-500/15 text-rose-600 dark:text-rose-300 cursor-default"
+                      : meWrong
+                        ? "border-rose-400/60 bg-rose-500 text-white hover:bg-rose-600"
+                        : "border-apple-hairline bg-background hover:bg-muted"
+                  }`}
+                >
+                  {isSaved ? (
+                    <>
+                      <Check className="size-3" />
+                      Đã lưu
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="size-3" />
+                      Sổ tay
+                    </>
+                  )}
+                </button>
               </header>
-              <div className="flex items-center gap-1.5 mt-1 mb-2 shrink-0">
-                <span className="rounded-apple-pill bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 px-2 py-0.5 text-fine-print font-semibold">
+
+              {/* Correct-answer chip on its own row — wraps freely. */}
+              <div className="mt-2">
+                <span className="inline-block rounded-apple-pill bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 px-2 py-0.5 text-fine-print font-semibold break-words max-w-full">
                   Đáp án: {q.correctAnswer}
                 </span>
               </div>
+
               <div className="mt-2 grid gap-1.5">
                 {q.answers.map((a) => {
                   const isMe = a.userId === meId;
@@ -641,7 +647,7 @@ function QuestionBreakdown({
                   return (
                     <div
                       key={a.userId}
-                      className={`flex items-center gap-2 rounded-apple-md border px-2 py-1.5 text-fine-print ${
+                      className={`rounded-apple-md border px-2 py-1.5 text-fine-print ${
                         a.correct
                           ? "border-emerald-300/60 bg-emerald-50/80 dark:bg-emerald-500/10"
                           : a.choice === null
@@ -649,36 +655,42 @@ function QuestionBreakdown({
                             : "border-rose-300/60 bg-rose-50/80 dark:bg-rose-500/10"
                       }`}
                     >
-                      <span
-                        className={`grid size-5 place-items-center rounded-full text-[10px] font-bold ${
-                          a.correct
-                            ? "bg-emerald-500 text-white"
-                            : a.choice === null
-                              ? "bg-zinc-400 text-white"
-                              : "bg-rose-500 text-white"
-                        }`}
-                      >
-                        {a.correct ? "✓" : a.choice === null ? "–" : "✗"}
-                      </span>
-                      <span className="font-medium">
-                        {isMe ? "Bạn" : a.displayName}
-                      </span>
-                      <span className="flex-1 truncate text-muted-foreground">
-                        {a.choice ?? "không trả lời"}
-                      </span>
-                      {a.responseMs !== null && (
-                        <span className="text-muted-foreground tabular-nums">
-                          {(a.responseMs / 1000).toFixed(1)}s
-                        </span>
-                      )}
-                      {isFastest && (
+                      {/* Row 1: status + name + time + fastest chip */}
+                      <div className="flex items-center gap-2">
                         <span
-                          title="Nhanh nhất ở câu này"
-                          className="rounded-apple-pill bg-gradient-to-r from-amber-400 to-orange-400 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                          className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${
+                            a.correct
+                              ? "bg-emerald-500 text-white"
+                              : a.choice === null
+                                ? "bg-zinc-400 text-white"
+                                : "bg-rose-500 text-white"
+                          }`}
                         >
-                          ⚡ nhanh
+                          {a.correct ? "✓" : a.choice === null ? "–" : "✗"}
                         </span>
-                      )}
+                        <span className="font-medium truncate">
+                          {isMe ? "Bạn" : a.displayName}
+                        </span>
+                        <span className="ml-auto flex items-center gap-1 shrink-0">
+                          {a.responseMs !== null && (
+                            <span className="text-muted-foreground tabular-nums">
+                              {(a.responseMs / 1000).toFixed(1)}s
+                            </span>
+                          )}
+                          {isFastest && (
+                            <span
+                              title="Nhanh nhất ở câu này"
+                              className="rounded-apple-pill bg-gradient-to-r from-amber-400 to-orange-400 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm whitespace-nowrap"
+                            >
+                              ⚡ nhanh
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {/* Row 2: the choice text — wraps freely, never truncates */}
+                      <p className="mt-0.5 pl-7 text-muted-foreground break-words">
+                        {a.choice ?? "không trả lời"}
+                      </p>
                     </div>
                   );
                 })}

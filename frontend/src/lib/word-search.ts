@@ -1,8 +1,8 @@
 /**
  * Pure word-search grid generator.
- * Places each word in a random horizontal/vertical direction (forward or
- * reverse) at random positions until placed or `maxAttempts` is exhausted.
- * Fills remaining cells with random uppercase A–Z letters.
+ * Places each word horizontally or vertically (forward or reversed) and
+ * prefers placements that overlap existing letters so words cross each other,
+ * making the puzzle harder. Fills remaining cells with random A–Z letters.
  *
  * Lives in `lib/` (no React) so the page component stays focused on UI.
  */
@@ -54,27 +54,36 @@ export function cellsFor(p: Placement): { row: number; col: number }[] {
   return cells;
 }
 
+const DIRECTIONS: Direction[] = ["H", "V"];
+
+/**
+ * Try several candidate placements and pick the one that overlaps the most
+ * existing letters — so words cross each other instead of sitting in empty
+ * space. Falls back to the first valid candidate if none overlap.
+ */
 function tryPlace(
   grid: string[][],
   rawWord: string,
   size: number,
-  maxAttempts = 80,
+  maxAttempts = 200,
 ): Placement | null {
   const word = normalize(rawWord);
   if (word.length < 2 || word.length > size) return null;
 
+  let best: { placement: Placement; overlaps: number } | null = null;
+
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const direction: Direction = Math.random() < 0.5 ? "H" : "V";
+    const direction = DIRECTIONS[Math.floor(Math.random() * DIRECTIONS.length)]!;
     const reversed = Math.random() < 0.5;
     const maxRow = direction === "V" ? size - word.length : size - 1;
     const maxCol = direction === "H" ? size - word.length : size - 1;
     const row = Math.floor(Math.random() * (maxRow + 1));
     const col = Math.floor(Math.random() * (maxCol + 1));
 
-    // Check fit — cells must be empty or already match the letter we want.
     const placement: Placement = { word, row, col, direction, reversed };
     const cells = cellsFor(placement);
     let ok = true;
+    let overlaps = 0;
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i]!;
       const letter = word[i]!;
@@ -83,17 +92,25 @@ function tryPlace(
         ok = false;
         break;
       }
+      if (existing === letter) overlaps++;
     }
     if (!ok) continue;
 
-    // Commit.
-    for (let i = 0; i < cells.length; i++) {
-      const cell = cells[i]!;
-      grid[cell.row]![cell.col] = word[i]!;
+    if (!best || overlaps > best.overlaps) {
+      best = { placement, overlaps };
+      // 2+ overlaps is already a juicy crossing — take it and move on so
+      // generation stays fast.
+      if (overlaps >= 2) break;
     }
-    return placement;
   }
-  return null;
+
+  if (!best) return null;
+  const committedCells = cellsFor(best.placement);
+  for (let i = 0; i < committedCells.length; i++) {
+    const cell = committedCells[i]!;
+    grid[cell.row]![cell.col] = best.placement.word[i]!;
+  }
+  return best.placement;
 }
 
 export function generatePuzzle(

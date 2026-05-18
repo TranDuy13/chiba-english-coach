@@ -7,9 +7,11 @@ Tổng hợp những module/endpoint/UI đã build. Đọc tài liệu này trư
 **Round 3**: UGC Moderation (user → pending → admin duyệt + cộng điểm) + Learning Analytics (timeseries + biểu đồ)
 **Round 4**: Arena 1v1 (Socket.IO matchmaking + real-time 5 câu / 60s) + Xuất PDF sổ tay (print-page, không cần lib server)
 **Round 5**: Arena history & ELO ranking (lưu trận vào Postgres + công thức ELO K=24 + trang /arena/history + BXH ELO)
-**Round 6 (UX)**: TTS speed per-word (popover kiểu Google Translate) · Flashcard 3D flip + **swipe trái/phải** + **mũi tên hai bên card** + **Listen mode (nghe → đoán nghĩa, 4 đáp án)** + auto-pronounce + keyboard shortcuts · Tabs "Ôn hôm nay" / "Toàn deck" / "Đã thuộc" + "Học lại" + "Ôn ngay" · **"Thêm từ" inline** trong Flashcard / Notebook · **Auto-pin contribute vào sổ tay** tác giả · **"Ôn tập" từ Notebook** → flashcard · Daily streak · Dark-mode toggle · **/games: Word Search + Dictation** · **UI refresh** (DecorBlobs + gradient tiles + colorful headers) · **Header trim + FeatureDrawer** floating bên trái (Compass) gom hết tính năng vào sheet chia nhóm · **PageHero** chuẩn hoá trên mọi trang user · **Arena polish** (idle/queue/done với gradient + animation) · **"Theo ngày" view** trong Notebook + DeckMode + MasteredMode (multi-select theo nhóm ngày hoặc từng từ → ôn linh hoạt)
+**Round 6 (UX)**: TTS speed per-word (popover kiểu Google Translate) · Flashcard 3D flip + **swipe trái/phải** + **mũi tên hai bên card** + **Listen mode (nghe → đoán nghĩa, 4 đáp án)** + auto-pronounce + keyboard shortcuts · Tabs "Ôn hôm nay" / "Toàn deck" / "Đã thuộc" + "Học lại" + "Ôn ngay" · **"Thêm từ" inline** trong Flashcard / Notebook · **Auto-pin contribute vào sổ tay** tác giả · **"Ôn tập" từ Notebook** → flashcard (in-page session) · Daily streak · Dark-mode toggle · **/games: Word Search + Dictation** · **UI refresh** (DecorBlobs + gradient tiles + colorful headers) · **Header trim + FeatureDrawer** floating bên trái (Compass) · **PageHero** chuẩn hoá mọi trang user · **Arena polish** (idle/queue/done gradient + per-question breakdown + lưu sổ tay + random LRU chống lặp) · **"Theo ngày" view** Notebook/Deck/Mastered · **Landing page chuyên nghiệp** (7 feature section + mock visuals)
 
-Cập nhật lần cuối: 2026-05-16.
+**Round 7**: Game Hangman (Người treo cổ) — đoán chữ cái + 3 gợi ý/lượt + lưu sổ tay khi kết thúc + BXH theo tổng điểm tích lũy (`modules/hangman`)
+
+Cập nhật lần cuối: 2026-05-18.
 
 ---
 
@@ -434,7 +436,92 @@ npm run build            # → .next/
 | `components/shell/site-header.tsx` | Nav user thêm `Trò chơi` (`/games`, icon `Gamepad2`). |
 | `middleware.ts` | `PROTECTED_PREFIXES` + matcher thêm `/games`. |
 
-### 9.9 UI refresh patch — shared PageHero + FeatureDrawer
+### 9.13 Word Search patch — mobile swipe + nguồn kho từ vựng + actions
+
+User feedback (mobile): vuốt chọn hàng ngang/dọc trong Word Search 12×12 bị **scroll trang** thay vì chọn ô. Kèm yêu cầu: thêm nguồn "ngẫu nhiên từ kho từ vựng" (mặc định), **không trùng từ**, mỗi lưới ~7 từ, và cho hiện nghĩa + thêm vào sổ tay ngay trong game.
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `app/games/word-search/page.tsx` — mobile swipe fix | React gắn listener `touchstart/touchmove` ở chế độ **passive** nên `e.preventDefault()` vô tác dụng → thêm `touch-none` (`touch-action: none`) lên container lưới + từng ô để trình duyệt không cuộn. Chuyển handler `onTouchMove` lên **container** (track ngón tay bằng `elementFromPoint` liên tục), bỏ `preventDefault` thừa ở mỗi nút, gọn lại `onTouchStart`. |
+| `app/games/word-search/page.tsx` — nguồn `store` | Thêm `Source` thứ 3 `store` → tab "Ngẫu nhiên" gọi `vocabularyService.sample(120)` lấy từ ngẫu nhiên toàn kho. **Mặc định** `useState<Source>("store")`. Cập nhật description hero + empty-state message theo 3 nguồn. |
+| `app/games/word-search/page.tsx` — chống trùng | Khử trùng trong 1 lưới theo `normalizeWord` (giữ occurrence đầu). LRU `recentWords` (ref, cap 60) — ưu tiên từ chưa dùng, chỉ tái dùng khi không đủ từ mới; cập nhật sau mỗi lưới → "Lưới mới" không lặp. Mỗi lưới lấy tối đa **7 từ** (trước 10). |
+| `app/games/word-search/page.tsx` — actions per-word | `WordItem` thêm `id` (vocabularyId). Mỗi từ ở sidebar có nút 👁 (`Eye`) bật/tắt hiện nghĩa kể cả khi chưa tìm ra (state `revealed`, reset theo lưới); nút thêm sổ tay (`BookmarkPlus` → `Loader2` khi đang lưu → `BookmarkCheck` xanh + toast khi xong, `disabled` chống bấm trùng, lỗi `ApiError` hiện toast). |
+
+### 9.16 Streak Heatmap — biểu đồ chuỗi học kiểu GitHub
+
+User request: làm **heatmap streak** hiển thị 26 tuần (~6 tháng) hoạt động ôn Flashcard. Mount ở `/learn/analytics`, `/profile`, và `/` (landing — dùng mockup giới thiệu tính năng, không fetch dữ liệu thật).
+
+**Cơ chế render heatmap thật (`StreakHeatmap`):**
+
+1. **Fetch dữ liệu** (`useEffect` trong `components/learn/streak-heatmap.tsx`): gọi `flashcardService.timeseries(weeks * 7)` → server trả mảng `{ date, reviewed, mastered }` cho từng ngày (cap 366 ngày sau khi bump). Có `cancelled` flag để tránh setState sau unmount.
+2. **Xếp ô vào grid 7 hàng × N cột** (`buildColumns`): lấy weekday của `data[0]` (0=CN..6=T7), pad phần đầu cột đầu tiên bằng `null` để mỗi cột là một tuần bắt đầu từ Chủ nhật. Slice theo bước 7 → mảng cột.
+3. **Bucket màu theo lượt ôn** (`bucket`): 0 → level 0 (xám), 1-2 → level 1 (emerald-200), 3-5 → 2, 6-9 → 3, ≥10 → 4 (emerald đậm nhất). Bảng `LEVEL_CLASS` ánh xạ level → class Tailwind có biến thể dark.
+4. **Tính stats** (`deriveStats`): walk từ cuối mảng về đầu, nếu ô cuối (hôm nay) trống thì skip 1 lần để chưa kịp ôn sáng không cắt chuỗi. Đếm chuỗi liên tiếp = `current`. Quét toàn bộ data tính `longest`. `total` + `activeDays` cộng dồn.
+5. **Render UI**: hàng stat-pill (Chuỗi hiện tại / Kỷ lục / Tổng) — tháng labels (chỉ in tháng ở cột chứa ngày 1–7) — cột weekday sparse (T2/T4/T6) — lưới ô 12×12px gap 2px (mỗi ô có `title` cho tooltip native) — legend Ít → Nhiều. Container có `overflow-x-auto` để cuộn ngang trên mobile.
+
+**Backend bump cap:**
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `backend/src/modules/flashcard/flashcard.controller.ts` — `timeseries` | Tăng cap `days` từ **180 → 366**. Lý do: 26 tuần = 182 ngày (vượt 180 cũ); để chỗ cho heatmap 52 tuần tương lai. Min vẫn 7. |
+
+**Frontend:**
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `components/learn/streak-heatmap.tsx` (mới) | Component tái sử dụng. Props: `weeks` (default 26), `className`. Tự fetch `timeseries(weeks*7)`, build grid 7×N, render hàng StatPill + tháng labels + grid + legend. Tooltip native qua attribute `title="dd/MM/yyyy — N lượt"`. Mobile: scroll ngang. Empty state khi không có lượt ôn nào trong khoảng. |
+| `app/learn/analytics/page.tsx` | Thêm `<section>` "Heatmap chuỗi học" ngay trước biểu đồ Area, render `<StreakHeatmap weeks={26} />`. Biểu đồ Area giữ nguyên cho range 7/30/90 ngày. |
+| `app/profile/page.tsx` | Thêm `<section>` "Chuỗi học của bạn" giữa card user-info và form chỉnh sửa. Bỏ import `PageHero` không dùng. Tăng `max-w-2xl → max-w-3xl` để heatmap có chỗ thở. |
+| `app/page.tsx` (landing) — feature "Streak & Heatmap" | **Không fetch dữ liệu thật** ở landing (page server-rendered, có cả user chưa login). Thay `StreakMock` → `HeatmapMock` cho feature section thứ 6, update copy: eyebrow "Streak & Heatmap", title "Nhìn cả hành trình học trong một biểu đồ", bullets nói về heatmap 7×26 + tự tính chuỗi + xuất hiện ở 3 trang. CTA → `/learn/analytics`. Hero stack vẫn giữ `StreakMock` (kích thước nhỏ, hợp parallax). |
+| `components/landing/feature-mocks.tsx` — `HeatmapMock` (mới) | Mockup tĩnh: card gradient orange→rose + Flame icon animate + stat header (42 ngày / kỷ lục 58 / 312 lượt) + tháng labels (Th1–Th4 ở 4 cột mốc) + lưới 7×18 hard-coded pattern (`PATTERN[][]` với intensity 0–4, sparse → dense về cuối) + ô "hôm nay" có `motion.span` pulse opacity + ring vàng + legend Ít/Nhiều. Mirrors look của `<StreakHeatmap />` thật để user thấy mockup ≈ thành phẩm. |
+
+**Lý do dùng mockup ở landing thay vì component thật:**
+- Landing là route public, request `timeseries` từ visitor chưa login sẽ 401 → toast lỗi spam UX.
+- Mockup deterministic luôn render đẹp (chuỗi dài đều, hot tail) — bán được tính năng tốt hơn ảnh chụp tài khoản trống.
+- `HeatmapMock` chia sẻ palette + structure với `StreakHeatmap` thật → khi user đăng nhập và vào /profile hoặc /learn/analytics sẽ thấy đúng cái mình được hứa.
+
+### 9.15 Word Search patch — đè chéo từ để tăng độ khó
+
+User feedback: Word Search dễ quá vì các từ rải rác trong lưới, không đè/giao nhau. Yêu cầu giữ nguyên hướng ngang/dọc (không thêm đường chéo) nhưng để các từ chồng nhau ở các chữ cái trùng.
+
+**Cách hoạt động render lưới (giải thích):**
+
+1. **Khởi tạo grid rỗng** (`generatePuzzle` trong `lib/word-search.ts`): tạo ma trận `size × size` (mặc định 12×12) toàn ô rỗng (`""`).
+
+2. **Sắp xếp từ theo độ dài giảm dần**: từ dài đặt trước vì khó nhét hơn. Sau khi normalize (uppercase + bỏ ký tự không phải A–Z), dedupe và lọc bỏ từ ngắn quá / dài quá size.
+
+3. **Đặt từng từ với `tryPlace` — ưu tiên đè nhau**: với mỗi từ, thử **tối đa 200 lần** (tăng từ 80) các vị trí ngẫu nhiên:
+   - Bốc ngẫu nhiên hướng `H` (ngang) hoặc `V` (dọc) + reversed (xuôi/ngược).
+   - Bốc `row`, `col` sao cho cả từ nằm trong lưới (`maxRow/maxCol` theo hướng).
+   - Duyệt từng ô của placement: nếu ô đã có chữ **khác** chữ cần đặt → loại bỏ ứng viên; nếu **trùng** chữ → tăng `overlaps` (chính là điểm "chồng" với từ đã đặt).
+   - Giữ lại ứng viên `best` có `overlaps` lớn nhất. **Early-break** khi gặp `overlaps >= 2` (giao 2 chữ trở lên là đủ "ngon", thoát sớm để gen nhanh).
+   - Khi vòng lặp kết thúc, commit `best.placement` vào grid (ghi đè những ô rỗng, giữ nguyên ô đang trùng — đó chính là điểm giao).
+
+4. **Fill phần còn trống** bằng chữ A–Z random để các từ ẩn hoà lẫn vào nhiễu.
+
+5. **Render UI** (`app/games/word-search/page.tsx`):
+   - `grid.flatMap` thành các nút `<button>` (12×12=144 ô) trong CSS grid `gridTemplateColumns: repeat(N, 1fr)`.
+   - State drag `start` + `hover` cập nhật theo `onPointerDown` / `onPointerEnter` (mouse) hoặc `onTouchMove` ở container + `elementFromPoint` (mobile).
+   - `lineLetters(grid, start, hover)` chỉ chấp nhận selection cùng hàng hoặc cùng cột → trả về `letters` + `cells`. Highlight `inSel` bằng `bg-primary/15`.
+   - `onPointerUp` gọi `matchWord(letters, words)` — so cả xuôi + ngược với danh sách từ. Nếu trúng và chưa found → thêm vào `Set found` + toast.
+   - `foundCells` derive từ `placements` của các từ đã tìm → tô xanh `bg-emerald-100`. **Vì các từ giờ giao nhau, một ô có thể thuộc nhiều placement — vẫn xanh đúng vì chỉ cần một placement nào đó được found là ô đó vào set.**
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `lib/word-search.ts` — `tryPlace` rewrite | Thay vì lấy placement hợp lệ đầu tiên, gom **best candidate** theo `overlaps` (số chữ trùng với grid hiện tại). Vòng lặp `maxAttempts=200`, early-break khi `overlaps >= 2`. Nếu không có cặp nào giao thì vẫn fallback về ứng viên hợp lệ đầu tiên. Commit chỉ ghi ô rỗng (giữ chữ đang trùng), tạo điểm giao thực sự giữa các từ. |
+| `lib/word-search.ts` — docstring | Cập nhật mô tả module: "prefers placements that overlap existing letters so words cross each other". Type `Direction` vẫn `"H" \| "V"` (không thêm chéo theo yêu cầu chốt). |
+| `app/games/word-search/page.tsx` — description hero | Cập nhật `description`: "Tìm các từ ẩn theo hàng / cột (xuôi hoặc ngược) — **các từ có thể đè chéo lên nhau**." để người chơi biết trước cơ chế mới. |
+
+### 9.14 Dictation patch — fix Enter double-submit + TTS speed + nguồn kho từ vựng
+
+User feedback: sang câu 2 đôi khi đã hiện `Bạn gõ: ""` (sai với input rỗng) ngay trước khi gõ. Kèm yêu cầu: thêm chọn tốc độ phát âm theo từ + thêm nguồn "kho từ vựng" + nút "Thêm vào sổ tay" khi chơi nguồn random (vì các từ đó chưa nằm trong deck/notebook).
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `app/games/dictation/page.tsx` — fix double-submit | Bỏ `<form onSubmit>` (vì nút "Kiểm tra" là `type="submit"`, mỗi lần sang câu mới nút đó focus lại + bất kỳ Enter ngầm nào cũng auto-submit câu rỗng → mark wrong với `attempt=""`). Thay bằng `<div>` + single `<Button type="button">` toggle giữa "Kiểm tra" / "Tiếp" qua `onClick`. Input có `onKeyDown` xử lý Enter tường minh: chỉ submit khi `result===null`, advance khi đã có result. `submitGuess` thêm guard `input.trim().length === 0 → return` để không tự chấm sai chuỗi rỗng. |
+| `app/games/dictation/page.tsx` — TTS speed | Đọc `ttsRate` + `setTtsRate` từ `usePreferences` (persist localStorage). Dải pill `0.25x / 0.5x / 1x / 2x` (`TTS_RATES`) ngay dưới nút loa: bấm pill → set rate + `speak(word)` để nghe lại tốc độ mới. Tốc độ áp dụng cho cả auto-play khi sang câu mới. Đồng bộ giữa các page dùng cùng store. |
+| `app/games/dictation/page.tsx` — nguồn `store` | `Source` thêm `"store"` → tab "Kho từ vựng" gọi `vocabularyService.sample(120)`. Dedupe theo `normalize(word)` (giữ occurrence đầu) trước khi `slice(SESSION_SIZE)` — không lấy trùng giữa deck/notebook. Empty-state copy 3 nhánh. |
+| `app/games/dictation/page.tsx` — nút "Thêm vào sổ tay" | Hiển thị khi `source === "store"` ở khối kết quả (sau pill ✓/✗). State `saved: Set<string>` + `saving: Set<string>` keyed theo `vocabularyId`. Click → `notebookService.add(vocab.id)` với feedback `BookmarkPlus → Loader2 → BookmarkCheck`. Lỗi `ApiError.status === 409` (đã có) hiện toast info + đánh dấu saved; lỗi khác hiện toast error. |
 
 | Vị trí | Mô tả |
 | --- | --- |
@@ -444,6 +531,23 @@ npm run build            # → .next/
 | `app/{learn,flashcard,notebook,profile,arena,games}/layout.tsx` | Mount `<FeatureDrawer />` ngay sau `<main>` ở mọi layout user. Floating button luôn truy cập được. |
 | `app/arena/page.tsx` | Refactor:<br>• Title đổi sang "Thi đấu nhanh" (accent "nhanh") — không còn wrap xấu.<br>• ELO card + Lịch sử button chuyển xuống `meta` row dưới description, có icon Trophy trong card + gradient text rating.<br>• Idle screen: gradient nền fuchsia→pink + 2 blob góc + icon Swords trong vòng tròn gradient lớn (size-20) với spring animation + title gradient + CTA gradient + hint ELO ±24.<br>• Queueing screen: gradient sky→indigo + spinner ring kép animate rotate.<br>• Done screen: gradient nền theo kết quả (emerald-win / amber-tie / rose-loss) + icon Crown/Swords/Trophy gradient + ScoreCard component có gradient text điểm khi thắng. |
 | `app/{learn/vocabulary,learn/contribute,learn/exams,learn/analytics,arena,arena/history,profile,games/word-search,games/dictation}/page.tsx` | Header chuẩn hoá dùng `<PageHero>` — eyebrow chip gradient + gradient accent text trong title + DecorBlobs sau hero + back link với những trang con (game subpages, arena/history). Actions sang phải, không wrap chữ. |
+
+### 9.12 Landing page chuyên nghiệp + Arena random fix
+
+**Landing redesign**
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `components/landing/feature-mocks.tsx` (mới) | 7 visual mockup thuần (no data/router): `FlashcardMock` (thẻ 3D auto-flip loop), `ListenMock` (4 đáp án), `ArenaMock` (2 player vs + countdown), `NotebookMock` (list tim), `GamesMock` (4 ô game gradient), `LeaderboardMock` (BXH huy chương), `StreakMock` (7 ngày 🔥). Export thêm `<FeatureBullet>`. |
+| `app/page.tsx` | Rewrite hoàn toàn: Hero 2-cột (copy + stacked parallax mocks) → Stats strip 4 ô → **7 FeatureSection** xen kẽ trái/phải (mỗi feature: chip gradient + title có accent gradient + 3 bullet check + CTA gradient + visual mock + nền `bg-gradient-to-br` riêng tone) → "4 bước bắt đầu" (numbered cards) → blockquote sứ mệnh → final CTA dark radial → footer. Mỗi section link thẳng tới route tính năng (`/flashcard`, `/arena`, `/notebook`, `/games`, `/learn/contribute`...). 7 tone palette `sky/violet/fuchsia/rose/emerald/amber/orange`. |
+
+**Arena random fix (chống lặp từ giữa các trận)**
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `modules/vocabulary/vocabulary.service.ts` | `sampleApproved(limit, { topic?, level?, excludeIds? })` — thêm `excludeIds` → `WHERE v.id NOT IN (:...excludeIds)`. Backward-compat (exam vẫn gọi cũ). |
+| `modules/arena/arena.service.ts` | • `recentByUser: Map<userId, vocabularyId[]>` LRU cap `RECENT_HISTORY=40`.<br>• `generateQuestions(players)` lấy union recent của **cả 2 player** làm `excludeIds`, sample pool lớn `max(50, 40)`, fallback bỏ exclude nếu corpus nhỏ, in-memory shuffle, slice 5.<br>• `markRecent(userId, ids)` append + dedupe + evict → mỗi trận xong cập nhật recent cho cả 2 → trận sau tự tránh.<br>• `enqueue` truyền `[opponent, player]` vào generateQuestions. |
+| `app/arena/page.tsx` — `QuestionBreakdown` | Responsive fix: title luôn dòng đầu (`flex-1 min-w-0 break-words`), nút Sổ tay `shrink-0 whitespace-nowrap`; badge "Đáp án" xuống dòng riêng `break-words`; mỗi answer cell tách **2-hàng** (meta + choice text wrap full, `pl-7`, không truncate). Grid `lg:grid-cols-2` desktop. |
 
 ### 9.11 In-page flashcard session — Notebook không navigate
 
@@ -505,6 +609,27 @@ Convention sau patch này:
 | Thêm game mới | nếu cần lưu high-score: bảng `GameScoreEntity` đơn giản; nếu không thì offline | gợi ý: Hangman, Anagram, Word match (kéo nối từ ↔ nghĩa) — đều có thể reuse generator pattern của Word Search |
 
 Khi mở module mới: **chỉ cần đọc file này + `backend/SYSTEM.md` + `frontend/SYSTEM.md` + `frontend/DESIGN.md`**, không cần đọc từng file source.
+
+---
+
+## 9.x Round 7 — Game Hangman (Người treo cổ)
+
+Game đoán chữ cái kinh điển, single-player, có **bảng xếp hạng theo tổng điểm tích lũy** (kiểu Arena nhưng không ELO vì không đối kháng), **3 gợi ý / lượt**, và chơi xong **lưu từ vào sổ tay + hiện nghĩa/ví dụ**.
+
+### Backend — `modules/hangman/`
+- Entity `HangmanScoreEntity` (`hangman_scores`): `userId` (ManyToOne User, SET NULL), `displayName`, `word`, `won`, `score`, `wrongGuesses`, `hintsUsed`, `durationMs` + audit. Index `userId`, `created`.
+- `HangmanService`:
+  - `static computeScore({word, won, wrongGuesses, hintsUsed})` — **server tự tính** (client không được tin): thua = 0; thắng = `max(0, 50 + soChuCai*5 + livesLeft*10 − min(3,hints)*10)`, `MAX_WRONG=6`.
+  - `submit(userId, dto)` — lookup `displayName` qua `UserService.getById` (fallback "Người chơi"), lưu row với score tính lại.
+  - `history(userId, limit)` — N ván gần nhất.
+  - `leaderboard(limit)` — `GROUP BY userId` (+leftJoin users lấy displayName hiện tại): `SUM(score)` totalScore, `MAX(score)` bestScore, `COUNT` games, `SUM(won)` wins; sort `totalScore DESC, bestScore DESC`.
+- Controller `HangmanController` (prefix `/hangman`): `POST /hangman/submit | history | leaderboard`. DTO `SubmitHangmanDto` / `HangmanQueryDto`.
+- `HangmanModule` import `TypeOrmModule.forFeature([HangmanScoreEntity])` + `UserModule`; đăng ký vào `AppModule.imports` sau `ArenaModule`.
+
+### Frontend
+- `lib/types.ts`: thêm `HangmanScoreRow`, `HangmanLeaderRow`. `lib/services.ts`: `hangmanService.{submit,history,leaderboard}`.
+- `app/games/hangman/page.tsx`: source tabs `deck/notebook/store` (lọc từ chỉ A–Z, 3–14 ký tự, dedupe, LRU chống lặp). Bàn phím A–Z bấm chuột + lắng nghe `keydown` vật lý. **`<MonsterChomp>`** — SVG + framer-motion: con quái vật bò lại gần nạn nhân mỗi lần đoán sai (translateX + scale theo `progress`, miệng nhai lặp nhanh dần), sai đủ `max` → nuốt chửng (bụng phình + chân nạn nhân giãy trong miệng); thắng → quái vật bị hạ gục (mắt X + sao xoay), nạn nhân nhảy ăn mừng. Không cần asset ngoài. 6 tim mạng. Nút **Gợi ý (n/3)** reveal 1 chữ ngẫu nhiên chưa đoán (không tính sai). Kết thúc → `hangmanService.submit` + reload BXH; panel hiện word/phonetic/partOfSpeech/meaning/example + nút **Lưu vào sổ tay** (`notebookService.add`) + **Từ tiếp theo**. Sidebar BXH top 10 (crown #1, highlight "(bạn)").
+- `app/games/page.tsx`: thêm card Hangman (tone amber→rose, icon `Spade`), gỡ Hangman khỏi danh sách "sắp có".
 
 ---
 

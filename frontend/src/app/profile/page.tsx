@@ -6,9 +6,9 @@ import { toast } from "sonner";
 import { Award, Save, UserCircle2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHero } from "@/components/shell/page-hero";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StreakHeatmap } from "@/components/learn/streak-heatmap";
 import { useAuth } from "@/stores/auth.store";
 import { userService } from "@/lib/services";
 import { ApiError } from "@/lib/api";
@@ -58,7 +58,7 @@ export default function ProfilePage() {
   if (!user) return null;
 
   return (
-    <div className="mx-auto max-w-2xl px-md py-lg md:px-lg">
+    <div className="mx-auto max-w-3xl px-md py-lg md:px-lg">
       <motion.header
         initial={{ y: 8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -94,6 +94,16 @@ export default function ProfilePage() {
             ELO Đấu trường: <strong className="text-primary">{user.arenaRating}</strong>
             {" "}({user.arenaWins}W·{user.arenaLosses}L·{user.arenaDraws}D)
           </span>
+        </div>
+      </section>
+
+      <section className="mt-md rounded-apple-lg border border-apple-hairline bg-background p-lg">
+        <h2 className="text-tagline">Chuỗi học của bạn</h2>
+        <p className="mt-1 text-caption text-muted-foreground">
+          26 tuần gần đây — bám sát thói quen mỗi ngày để giữ chuỗi sáng đèn.
+        </p>
+        <div className="mt-md">
+          <StreakHeatmap weeks={26} />
         </div>
       </section>
 

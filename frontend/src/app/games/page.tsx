@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowRight, Gamepad2, Headphones, Search, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Gamepad2,
+  Headphones,
+  Search,
+  Spade,
+  Sparkles,
+} from "lucide-react";
 
 import { DecorBlobs } from "@/components/decor/decor-blobs";
 
@@ -28,6 +35,17 @@ const GAMES = [
     bgTone:
       "from-sky-100 to-teal-100 dark:from-sky-500/15 dark:to-teal-500/15",
     emoji: "🎧",
+  },
+  {
+    href: "/games/hangman",
+    icon: Spade,
+    title: "Người treo cổ",
+    body: "Đoán từng chữ cái để cứu mạng. 3 gợi ý mỗi lượt, có bảng xếp hạng điểm.",
+    badge: "Kinh điển · Nhớ mặt chữ",
+    tone: "from-amber-500 via-orange-500 to-rose-500",
+    bgTone:
+      "from-amber-100 to-rose-100 dark:from-amber-500/15 dark:to-rose-500/15",
+    emoji: "🪢",
   },
 ];
 
@@ -99,7 +117,7 @@ export default function GamesIndexPage() {
         <Sparkles className="mx-auto size-5 text-primary" />
         <p className="mt-2 text-body-strong">Sắp có thêm trò chơi mới</p>
         <p className="mt-1 text-caption text-muted-foreground">
-          Hangman, Anagram, Word Match (kéo nối từ ↔ nghĩa) đang nằm trong kế hoạch.
+          Anagram, Word Match (kéo nối từ ↔ nghĩa) đang nằm trong kế hoạch.
         </p>
       </section>
     </div>

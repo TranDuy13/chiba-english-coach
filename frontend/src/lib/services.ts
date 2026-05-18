@@ -6,6 +6,8 @@ import type {
   ExamLevel,
   FlashcardDue,
   FlashcardStats,
+  HangmanLeaderRow,
+  HangmanScoreRow,
   NotebookItem,
   PaginatedResult,
   PublicUser,
@@ -113,6 +115,20 @@ export const arenaService = {
     apiPost<ArenaMatchRow[]>("/arena/history", { limit }),
   leaderboard: (limit = 20) =>
     apiPost<PublicUser[]>("/arena/leaderboard", { limit }),
+};
+
+export const hangmanService = {
+  submit: (input: {
+    word: string;
+    won: boolean;
+    wrongGuesses: number;
+    hintsUsed: number;
+    durationMs?: number;
+  }) => apiPost<HangmanScoreRow>("/hangman/submit", input),
+  history: (limit = 20) =>
+    apiPost<HangmanScoreRow[]>("/hangman/history", { limit }),
+  leaderboard: (limit = 20) =>
+    apiPost<HangmanLeaderRow[]>("/hangman/leaderboard", { limit }),
 };
 
 export const examService = {

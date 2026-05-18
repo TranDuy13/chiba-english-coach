@@ -41,6 +41,28 @@ export interface ArenaMatchRow {
   created: string;
 }
 
+export interface HangmanScoreRow {
+  id: string;
+  userId: string;
+  displayName: string;
+  word: string;
+  won: boolean;
+  score: number;
+  wrongGuesses: number;
+  hintsUsed: number;
+  durationMs: number;
+  created: string;
+}
+
+export interface HangmanLeaderRow {
+  userId: string;
+  displayName: string;
+  games: number;
+  totalScore: number;
+  bestScore: number;
+  wins: number;
+}
+
 export interface AuthResult {
   token: string;
   user: PublicUser;

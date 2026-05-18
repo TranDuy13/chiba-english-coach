@@ -22,6 +22,7 @@ import { SeedModule } from "./modules/seed/seed.module";
 import { ReportModule } from "./modules/report/report.module";
 import { ExamModule } from "./modules/exam/exam.module";
 import { ArenaModule } from "./modules/arena/arena.module";
+import { HangmanModule } from "./modules/hangman/hangman.module";
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { ArenaModule } from "./modules/arena/arena.module";
     ReportModule,
     ExamModule,
     ArenaModule,
+    HangmanModule,
     SeedModule,
   ],
   providers: [

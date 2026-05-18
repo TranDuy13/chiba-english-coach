@@ -1,13 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, RotateCcw, Search, Trophy } from "lucide-react";
+import {
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
+  Eye,
+  Heart,
+  Loader2,
+  RotateCcw,
+  Search,
+  Trophy,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { PageHero } from "@/components/shell/page-hero";
-import { flashcardService, notebookService } from "@/lib/services";
+import {
+  flashcardService,
+  notebookService,
+  vocabularyService,
+} from "@/lib/services";
 import type { Vocabulary } from "@/lib/types";
 import { ApiError } from "@/lib/api";
 import {
@@ -20,12 +34,14 @@ import {
   type WordSearchPuzzle,
 } from "@/lib/word-search";
 
-type Source = "deck" | "notebook";
+type Source = "deck" | "notebook" | "store";
 const GRID_SIZE = 12;
 const MIN_WORD_LEN = 3;
 const MAX_WORD_LEN = GRID_SIZE;
 
 interface WordItem {
+  /** Vocabulary id, for adding to the notebook. */
+  id: string;
   /** Normalized (uppercase, A–Z only). */
   upper: string;
   /** Original cased form for display in the panel. */
@@ -35,71 +51,104 @@ interface WordItem {
 }
 
 export default function WordSearchPage() {
-  const [source, setSource] = useState<Source>("deck");
+  const [source, setSource] = useState<Source>("store");
   const [loading, setLoading] = useState(true);
   const [puzzle, setPuzzle] = useState<WordSearchPuzzle | null>(null);
   const [items, setItems] = useState<WordItem[]>([]);
   const [found, setFound] = useState<Set<string>>(new Set());
+  // Meanings the player chose to reveal (by upper) before finding the word.
+  const [revealed, setRevealed] = useState<Set<string>>(new Set());
+  // Notebook add state, keyed by vocabulary id.
+  const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState<Set<string>>(new Set());
 
   // Drag selection state.
   const [start, setStart] = useState<{ row: number; col: number } | null>(null);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
 
-  const buildPuzzle = useCallback(
-    async (src: Source) => {
-      setLoading(true);
-      setFound(new Set());
-      setStart(null);
-      setHover(null);
-      try {
-        let vocabs: Vocabulary[] = [];
-        if (src === "deck") {
-          const res = await flashcardService.deck({ page: 1, limit: 200 });
-          vocabs = res.items
-            .map((it) => it.vocabulary)
-            .filter(Boolean) as Vocabulary[];
-        } else {
-          const res = await notebookService.list(1, 200);
-          vocabs = res.items
-            .map((it) => it.vocabulary)
-            .filter(Boolean) as Vocabulary[];
-        }
+  // Words used in recent puzzles (LRU) so "Lưới mới" doesn't repeat them.
+  const recentWords = useRef<string[]>([]);
 
-        // Eligible words: 3–GRID_SIZE letters, A–Z only.
-        const eligible = vocabs.filter((v) => {
-          const u = normalizeWord(v.word);
-          return u.length >= MIN_WORD_LEN && u.length <= MAX_WORD_LEN;
-        });
-        // Take up to 10 random ones for a comfortable puzzle.
-        const shuffled = eligible.sort(() => Math.random() - 0.5).slice(0, 10);
-
-        if (shuffled.length === 0) {
-          setPuzzle(null);
-          setItems([]);
-          return;
-        }
-
-        const list: WordItem[] = shuffled.map((v) => ({
-          upper: normalizeWord(v.word),
-          display: v.word,
-          meaning: v.meaning,
-        }));
-        const generated = generatePuzzle(
-          list.map((l) => l.upper),
-          GRID_SIZE,
-        );
-        // Keep only items actually placed in the puzzle so the panel matches.
-        const placedSet = new Set(generated.placements.map((p) => p.word));
-        setItems(list.filter((l) => placedSet.has(l.upper)));
-        setPuzzle(generated);
-      } catch (e) {
-        toast.error(e instanceof ApiError ? e.message : "Không tải được từ");
-      } finally {
-        setLoading(false);
+  const buildPuzzle = useCallback(async (src: Source) => {
+    setLoading(true);
+    setFound(new Set());
+    setRevealed(new Set());
+    setSaved(new Set());
+    setSaving(new Set());
+    setStart(null);
+    setHover(null);
+    try {
+      let vocabs: Vocabulary[] = [];
+      if (src === "deck") {
+        const res = await flashcardService.deck({ page: 1, limit: 200 });
+        vocabs = res.items
+          .map((it) => it.vocabulary)
+          .filter(Boolean) as Vocabulary[];
+      } else if (src === "notebook") {
+        const res = await notebookService.list(1, 200);
+        vocabs = res.items
+          .map((it) => it.vocabulary)
+          .filter(Boolean) as Vocabulary[];
+      } else {
+        // Random words from the whole vocabulary store.
+        vocabs = (await vocabularyService.sample(120)).filter(Boolean);
       }
-    },
-    [],
-  );
+
+      // Eligible words: 3–GRID_SIZE letters, A–Z only, no duplicates
+      // (same normalized form keeps only the first occurrence).
+      const seen = new Set<string>();
+      const eligible = vocabs.filter((v) => {
+        const u = normalizeWord(v.word);
+        if (u.length < MIN_WORD_LEN || u.length > MAX_WORD_LEN) return false;
+        if (seen.has(u)) return false;
+        seen.add(u);
+        return true;
+      });
+
+      // Prefer words not used in recent puzzles; fall back to recent ones
+      // only if there aren't enough fresh words left.
+      const recent = new Set(recentWords.current);
+      const fresh = eligible.filter((v) => !recent.has(normalizeWord(v.word)));
+      const stale = eligible.filter((v) => recent.has(normalizeWord(v.word)));
+      const rand = () => Math.random() - 0.5;
+      const pool = [...fresh.sort(rand), ...stale.sort(rand)];
+      // Take up to 7 for a comfortable puzzle.
+      const shuffled = pool.slice(0, 7);
+
+      if (shuffled.length === 0) {
+        setPuzzle(null);
+        setItems([]);
+        return;
+      }
+
+      const list: WordItem[] = shuffled.map((v) => ({
+        id: v.id,
+        upper: normalizeWord(v.word),
+        display: v.word,
+        meaning: v.meaning,
+      }));
+      const generated = generatePuzzle(
+        list.map((l) => l.upper),
+        GRID_SIZE,
+      );
+      // Keep only items actually placed in the puzzle so the panel matches.
+      const placedSet = new Set(generated.placements.map((p) => p.word));
+      const placedItems = list.filter((l) => placedSet.has(l.upper));
+      setItems(placedItems);
+      setPuzzle(generated);
+
+      // Remember these words so the next "Lưới mới" avoids repeating them.
+      // Cap the history at 60 so the pool can eventually recycle.
+      recentWords.current = [
+        ...placedItems.map((l) => l.upper),
+        ...recentWords.current,
+      ].slice(0, 60);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Không tải được từ");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     buildPuzzle(source);
@@ -141,11 +190,42 @@ export default function WordSearchPage() {
       if (hit && !found.has(hit)) {
         setFound((s) => new Set(s).add(hit));
         const word = items.find((i) => i.upper === hit);
-        toast.success(`Đúng rồi! "${word?.display ?? hit}" — ${word?.meaning ?? ""}`);
+        toast.success(
+          `Đúng rồi! "${word?.display ?? hit}" — ${word?.meaning ?? ""}`,
+        );
       }
     }
     setStart(null);
     setHover(null);
+  };
+
+  const toggleReveal = (upper: string) => {
+    setRevealed((s) => {
+      const next = new Set(s);
+      if (next.has(upper)) next.delete(upper);
+      else next.add(upper);
+      return next;
+    });
+  };
+
+  const addToNotebook = async (w: WordItem) => {
+    if (saving.has(w.id) || saved.has(w.id)) return;
+    setSaving((s) => new Set(s).add(w.id));
+    try {
+      await notebookService.add(w.id);
+      setSaved((s) => new Set(s).add(w.id));
+      toast.success(`Đã thêm "${w.display}" vào sổ tay`);
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError ? e.message : "Không thêm được vào sổ tay",
+      );
+    } finally {
+      setSaving((s) => {
+        const next = new Set(s);
+        next.delete(w.id);
+        return next;
+      });
+    }
   };
 
   const allFound = items.length > 0 && found.size >= items.length;
@@ -161,19 +241,31 @@ export default function WordSearchPage() {
         eyebrow="Tìm từ ô chữ"
         title="Word Search"
         accent="Search"
-        description={`Tìm các từ ẩn theo hàng / cột (xuôi hoặc ngược). Lưới sinh ngẫu nhiên từ ${source === "deck" ? "deck Flashcard" : "Sổ tay"} của bạn.`}
+        description={`Tìm các từ ẩn theo hàng / cột (xuôi hoặc ngược) — các từ có thể đè chéo lên nhau. Lưới sinh ngẫu nhiên từ ${source === "deck" ? "deck Flashcard của bạn" : source === "notebook" ? "Sổ tay của bạn" : "kho từ vựng"}.`}
         icon={Search}
         tone="violet"
         decorVariant="playful"
         backTo={{ href: "/games", label: "Trò chơi" }}
         actions={
           <>
-            <div className="flex gap-1 rounded-apple-pill bg-muted p-1">
-              <SourceTab active={source === "deck"} onClick={() => setSource("deck")}>
+            <div className="flex gap-1 rounded-apple-pill bg-muted ">
+              <SourceTab
+                active={source === "deck"}
+                onClick={() => setSource("deck")}
+              >
                 Từ deck
               </SourceTab>
-              <SourceTab active={source === "notebook"} onClick={() => setSource("notebook")}>
+              <SourceTab
+                active={source === "notebook"}
+                onClick={() => setSource("notebook")}
+              >
                 Từ sổ tay
+              </SourceTab>
+              <SourceTab
+                active={source === "store"}
+                onClick={() => setSource("store")}
+              >
+                Ngẫu nhiên
               </SourceTab>
             </div>
             <Button
@@ -188,13 +280,21 @@ export default function WordSearchPage() {
       />
 
       {loading && (
-        <p className="mt-lg text-body text-muted-foreground">Đang sinh lưới...</p>
+        <p className="mt-lg text-body text-muted-foreground">
+          Đang sinh lưới...
+        </p>
       )}
 
       {!loading && !puzzle && (
         <div className="mt-lg rounded-apple-lg border border-apple-hairline bg-background p-lg text-center">
           <p className="text-body text-muted-foreground">
-            Chưa có đủ từ A–Z trong {source === "deck" ? "deck" : "sổ tay"} của bạn để sinh lưới. Thêm vài từ vựng (3 chữ trở lên) rồi quay lại.
+            Chưa có đủ từ A–Z trong{" "}
+            {source === "deck"
+              ? "deck của bạn"
+              : source === "notebook"
+                ? "sổ tay của bạn"
+                : "kho từ vựng"}{" "}
+            để sinh lưới. Thêm vài từ vựng (3 chữ trở lên) rồi quay lại.
           </p>
         </div>
       )}
@@ -203,8 +303,27 @@ export default function WordSearchPage() {
         <section className="mt-lg grid gap-lg lg:grid-cols-[1fr_280px]">
           <div className="rounded-apple-lg border border-apple-hairline bg-background p-md select-none">
             <div
-              className="grid w-full max-w-[480px] mx-auto"
-              style={{ gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))` }}
+              className="grid w-full max-w-[480px] mx-auto touch-none"
+              style={{
+                gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))`,
+              }}
+              onTouchMove={(e) => {
+                // Prevent the page from scrolling while swiping to select.
+                // React touch listeners are passive, so preventing default on
+                // the cell buttons alone is unreliable on mobile.
+                const t = e.touches[0];
+                if (!t) return;
+                const el = document.elementFromPoint(
+                  t.clientX,
+                  t.clientY,
+                ) as HTMLElement | null;
+                const data = el?.dataset?.cell;
+                if (data) {
+                  const [rr, cc] = data.split("-").map(Number);
+                  if (rr !== undefined && cc !== undefined)
+                    onPointerEnter(rr, cc);
+                }
+              }}
             >
               {puzzle.grid.flatMap((row, r) =>
                 row.map((letter, c) => {
@@ -218,23 +337,9 @@ export default function WordSearchPage() {
                       type="button"
                       onMouseDown={() => onPointerDown(r, c)}
                       onMouseEnter={() => onPointerEnter(r, c)}
-                      onTouchStart={(e) => {
-                        e.preventDefault();
-                        onPointerDown(r, c);
-                      }}
-                      onTouchMove={(e) => {
-                        const t = e.touches[0];
-                        if (!t) return;
-                        const el = document.elementFromPoint(t.clientX, t.clientY) as HTMLElement | null;
-                        const data = el?.dataset?.cell;
-                        if (data) {
-                          const [rr, cc] = data.split("-").map(Number);
-                          if (rr !== undefined && cc !== undefined)
-                            onPointerEnter(rr, cc);
-                        }
-                      }}
+                      onTouchStart={() => onPointerDown(r, c)}
                       data-cell={`${r}-${c}`}
-                      className={`aspect-square flex items-center justify-center border border-border/40 text-button-utility font-semibold uppercase transition-colors ${
+                      className={`aspect-square flex items-center justify-center border border-border/40 text-button-utility font-semibold uppercase transition-colors touch-none ${
                         isFound
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
                           : inSel
@@ -257,22 +362,69 @@ export default function WordSearchPage() {
             <ul className="mt-md space-y-2">
               {items.map((w) => {
                 const done = found.has(w.upper);
+                const showMeaning = done || revealed.has(w.upper);
+                const isSaving = saving.has(w.id);
+                const isSaved = saved.has(w.id);
                 return (
-                  <li
-                    key={w.upper}
-                    className={`flex items-center gap-2 ${done ? "line-through text-muted-foreground" : ""}`}
-                  >
+                  <li key={w.upper} className="flex items-start gap-2">
                     {done ? (
-                      <Check className="size-4 text-emerald-600" />
+                      <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <span className="grid size-4 place-items-center rounded-full border border-border" />
+                      <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-border" />
                     )}
-                    <span className="flex-1">
-                      <span className="font-medium">{w.display}</span>
-                      {done && (
-                        <span className="block text-fine-print">{w.meaning}</span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`font-medium ${done ? "text-muted-foreground line-through" : ""}`}
+                      >
+                        {w.display}
+                      </span>
+                      {showMeaning && (
+                        <span className="block text-fine-print text-muted-foreground">
+                          {w.meaning}
+                        </span>
                       )}
                     </span>
+                    {!done && (
+                      <button
+                        type="button"
+                        onClick={() => toggleReveal(w.upper)}
+                        title={
+                          revealed.has(w.upper) ? "Ẩn nghĩa" : "Hiện nghĩa"
+                        }
+                        aria-label={
+                          revealed.has(w.upper) ? "Ẩn nghĩa" : "Hiện nghĩa"
+                        }
+                        className={`shrink-0 rounded-apple-md p-1 transition-colors hover:bg-muted ${
+                          revealed.has(w.upper)
+                            ? "text-primary"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        <Eye className="size-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => addToNotebook(w)}
+                      disabled={isSaving || isSaved}
+                      title={isSaved ? "Đã có trong sổ tay" : "Thêm vào sổ tay"}
+                      aria-label={
+                        isSaved ? "Đã có trong sổ tay" : "Thêm vào sổ tay"
+                      }
+                      className={`shrink-0 rounded-apple-md p-1 transition-colors hover:bg-muted disabled:cursor-default ${
+                        isSaved
+                          ? "text-red-600"
+                          : "text-muted-foreground hover:text-primary"
+                      }`}
+                    >
+                      {isSaving ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : isSaved ? (
+                        <Heart className="size-4" />
+                      ) : (
+                        <Heart className="size-4" />
+                      )}
+                    </button>
                   </li>
                 );
               })}
@@ -319,7 +471,9 @@ function SourceTab({
       type="button"
       onClick={onClick}
       className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
-        active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+        active
+          ? "bg-background text-foreground shadow-sm"
+          : "text-muted-foreground"
       }`}
     >
       {children}

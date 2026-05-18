@@ -40,7 +40,7 @@ export class FlashcardController {
     @CurrentUser() user: JwtPayload,
     @Body() body: { days?: number },
   ) {
-    const days = Math.min(180, Math.max(7, body?.days ?? 30));
+    const days = Math.min(366, Math.max(7, body?.days ?? 30));
     return this.service.timeseries(user.sub, days);
   }
 

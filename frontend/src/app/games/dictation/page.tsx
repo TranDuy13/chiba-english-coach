@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  BookmarkCheck,
+  BookmarkPlus,
   Check,
   Eye,
   EyeOff,
   Headphones,
+  Loader2,
   RotateCcw,
   Volume2,
   X,
@@ -16,12 +19,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHero } from "@/components/shell/page-hero";
-import { flashcardService, notebookService } from "@/lib/services";
+import { flashcardService, notebookService, vocabularyService } from "@/lib/services";
 import type { Vocabulary } from "@/lib/types";
 import { ApiError } from "@/lib/api";
 import { useSpeak } from "@/lib/use-speak";
+import { TTS_RATES, usePreferences } from "@/stores/preferences.store";
 
-type Source = "deck" | "notebook";
+type Source = "deck" | "notebook" | "store";
 
 interface Round {
   vocab: Vocabulary;
@@ -46,12 +50,16 @@ function normalize(s: string): string {
 
 export default function DictationPage() {
   const { speak } = useSpeak();
+  const ttsRate = usePreferences((s) => s.ttsRate);
+  const setTtsRate = usePreferences((s) => s.setTtsRate);
   const [source, setSource] = useState<Source>("deck");
   const [loading, setLoading] = useState(true);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [idx, setIdx] = useState(0);
   const [input, setInput] = useState("");
   const [showHint, setShowHint] = useState(false);
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [saving, setSaving] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const startSession = useCallback(async (src: Source) => {
@@ -59,6 +67,8 @@ export default function DictationPage() {
     setIdx(0);
     setInput("");
     setShowHint(false);
+    setSaved(new Set());
+    setSaving(new Set());
     try {
       let vocabs: Vocabulary[] = [];
       if (src === "deck") {
@@ -66,14 +76,24 @@ export default function DictationPage() {
         vocabs = res.items
           .map((it) => it.vocabulary)
           .filter(Boolean) as Vocabulary[];
-      } else {
+      } else if (src === "notebook") {
         const res = await notebookService.list(1, 200);
         vocabs = res.items
           .map((it) => it.vocabulary)
           .filter(Boolean) as Vocabulary[];
+      } else {
+        vocabs = (await vocabularyService.sample(120)).filter(Boolean);
       }
-      const picked = vocabs
-        .filter((v) => v.word && v.word.trim().length > 0)
+      // Dedupe by normalized word so the same spelling can't appear twice.
+      const seen = new Set<string>();
+      const unique = vocabs.filter((v) => {
+        if (!v.word || v.word.trim().length === 0) return false;
+        const key = normalize(v.word);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const picked = unique
         .sort(() => Math.random() - 0.5)
         .slice(0, SESSION_SIZE);
       setRounds(
@@ -106,9 +126,9 @@ export default function DictationPage() {
   );
   const completed = rounds.length > 0 && rounds.every((r) => r.result !== null);
 
-  const onSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitGuess = () => {
     if (!round || round.result !== null) return;
+    if (input.trim().length === 0) return;
     const guess = normalize(input);
     const truth = normalize(round.vocab.word);
     const ok = guess === truth;
@@ -124,6 +144,31 @@ export default function DictationPage() {
       setIdx((i) => i + 1);
       setInput("");
       setShowHint(false);
+    }
+  };
+
+  const addToNotebook = async (vocab: Vocabulary) => {
+    if (saved.has(vocab.id) || saving.has(vocab.id)) return;
+    setSaving((s) => new Set(s).add(vocab.id));
+    try {
+      await notebookService.add(vocab.id);
+      setSaved((s) => new Set(s).add(vocab.id));
+      toast.success(`Đã thêm "${vocab.word}" vào sổ tay`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setSaved((s) => new Set(s).add(vocab.id));
+        toast.info(`"${vocab.word}" đã có trong sổ tay`);
+      } else {
+        toast.error(
+          e instanceof ApiError ? e.message : "Không thêm được vào sổ tay",
+        );
+      }
+    } finally {
+      setSaving((s) => {
+        const next = new Set(s);
+        next.delete(vocab.id);
+        return next;
+      });
     }
   };
 
@@ -147,6 +192,9 @@ export default function DictationPage() {
               <SrcTab active={source === "notebook"} onClick={() => setSource("notebook")}>
                 Từ sổ tay
               </SrcTab>
+              <SrcTab active={source === "store"} onClick={() => setSource("store")}>
+                Kho từ vựng
+              </SrcTab>
             </div>
             <Button
               onClick={() => startSession(source)}
@@ -166,7 +214,13 @@ export default function DictationPage() {
       {!loading && rounds.length === 0 && (
         <div className="mt-lg rounded-apple-lg border border-apple-hairline bg-background p-lg text-center">
           <p className="text-body text-muted-foreground">
-            Chưa có từ nào để luyện. Thêm vài từ vào {source === "deck" ? "deck" : "sổ tay"} rồi quay lại.
+            Chưa có từ nào để luyện. Thêm vài từ vào{" "}
+            {source === "deck"
+              ? "deck"
+              : source === "notebook"
+                ? "sổ tay"
+                : "kho từ vựng"}{" "}
+            rồi quay lại.
           </p>
         </div>
       )}
@@ -193,6 +247,30 @@ export default function DictationPage() {
             >
               <Volume2 className="size-9" />
             </button>
+            <div
+              className="mx-auto mt-md inline-flex items-center gap-1 rounded-apple-pill bg-muted p-1"
+              role="group"
+              aria-label="Tốc độ phát âm"
+            >
+              {TTS_RATES.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => {
+                    setTtsRate(r);
+                    speak(round.vocab.word);
+                  }}
+                  aria-pressed={ttsRate === r}
+                  className={`rounded-apple-pill px-2.5 py-1 text-caption transition-colors active:scale-95 ${
+                    ttsRate === r
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {r}x
+                </button>
+              ))}
+            </div>
             <p className="mt-md text-tagline">
               {round.result === null ? "Nghe và gõ lại từ" : round.vocab.word}
             </p>
@@ -207,11 +285,20 @@ export default function DictationPage() {
               </p>
             )}
 
-            <form onSubmit={onSubmit} className="mt-md flex items-stretch gap-2">
+            <div className="mt-md flex items-stretch gap-2">
               <Input
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (round.result === null) {
+                    submitGuess();
+                  } else if (idx + 1 < rounds.length) {
+                    next();
+                  }
+                }}
                 placeholder="Gõ từ bạn vừa nghe..."
                 disabled={round.result !== null}
                 className="h-12 flex-1"
@@ -219,40 +306,65 @@ export default function DictationPage() {
                 autoCorrect="off"
                 spellCheck={false}
               />
-              {round.result === null ? (
-                <Button type="submit" className="h-12 px-5">
-                  Kiểm tra
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={next}
-                  disabled={idx + 1 >= rounds.length}
-                  className="h-12 px-5"
-                >
-                  Tiếp
-                </Button>
-              )}
-            </form>
+              <Button
+                type="button"
+                onClick={round.result === null ? submitGuess : next}
+                disabled={
+                  round.result === null
+                    ? input.trim().length === 0
+                    : idx + 1 >= rounds.length
+                }
+                className="h-12 px-5"
+              >
+                {round.result === null ? "Kiểm tra" : "Tiếp"}
+              </Button>
+            </div>
 
             {round.result !== null && (
-              <div
-                className={`mt-md inline-flex items-center gap-2 rounded-apple-pill px-3 py-1.5 text-caption-strong ${
-                  round.result === "correct"
-                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                    : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
-                }`}
-              >
-                {round.result === "correct" ? (
-                  <>
-                    <Check className="size-4" />
-                    Chính xác!
-                  </>
-                ) : (
-                  <>
-                    <X className="size-4" />
-                    Bạn gõ: &ldquo;{round.attempt}&rdquo;
-                  </>
+              <div className="mt-md flex flex-wrap items-center justify-center gap-2">
+                <div
+                  className={`inline-flex items-center gap-2 rounded-apple-pill px-3 py-1.5 text-caption-strong ${
+                    round.result === "correct"
+                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
+                  }`}
+                >
+                  {round.result === "correct" ? (
+                    <>
+                      <Check className="size-4" />
+                      Chính xác!
+                    </>
+                  ) : (
+                    <>
+                      <X className="size-4" />
+                      Bạn gõ: &ldquo;{round.attempt}&rdquo;
+                    </>
+                  )}
+                </div>
+                {source === "store" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addToNotebook(round.vocab)}
+                    disabled={
+                      saved.has(round.vocab.id) || saving.has(round.vocab.id)
+                    }
+                    className="gap-1.5"
+                  >
+                    {saving.has(round.vocab.id) ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : saved.has(round.vocab.id) ? (
+                      <BookmarkCheck className="size-3.5" />
+                    ) : (
+                      <BookmarkPlus className="size-3.5" />
+                    )}
+                    {saved.has(round.vocab.id)
+                      ? "Đã lưu"
+                      : saving.has(round.vocab.id)
+                        ? "Đang lưu..."
+                        : "Thêm vào sổ tay"}
+                  </Button>
                 )}
               </div>
             )}

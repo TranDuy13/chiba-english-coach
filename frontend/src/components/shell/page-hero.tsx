@@ -6,7 +6,13 @@ import { ArrowLeft, type LucideIcon } from "lucide-react";
 
 import { DecorBlobs } from "@/components/decor/decor-blobs";
 
-export type HeroTone = "sky" | "rose" | "emerald" | "violet" | "amber" | "fuchsia";
+export type HeroTone =
+  | "sky"
+  | "rose"
+  | "emerald"
+  | "violet"
+  | "amber"
+  | "fuchsia";
 
 interface PageHeroProps {
   /** Vietnamese label inside the gradient chip. */
@@ -33,38 +39,39 @@ interface PageHeroProps {
   meta?: React.ReactNode;
 }
 
-const TONES: Record<HeroTone, { chip: string; text: string; shadow: string }> = {
-  sky: {
-    chip: "from-sky-500 to-indigo-500",
-    text: "from-sky-500 via-indigo-500 to-fuchsia-500",
-    shadow: "shadow-indigo-500/25",
-  },
-  rose: {
-    chip: "from-rose-500 to-pink-500",
-    text: "from-rose-500 via-pink-500 to-fuchsia-500",
-    shadow: "shadow-pink-500/25",
-  },
-  emerald: {
-    chip: "from-emerald-500 to-teal-500",
-    text: "from-emerald-500 via-teal-500 to-cyan-500",
-    shadow: "shadow-teal-500/25",
-  },
-  violet: {
-    chip: "from-violet-500 to-fuchsia-500",
-    text: "from-violet-500 via-fuchsia-500 to-pink-500",
-    shadow: "shadow-fuchsia-500/25",
-  },
-  amber: {
-    chip: "from-amber-500 to-orange-500",
-    text: "from-amber-500 via-orange-500 to-rose-500",
-    shadow: "shadow-orange-500/25",
-  },
-  fuchsia: {
-    chip: "from-fuchsia-500 to-purple-500",
-    text: "from-fuchsia-500 via-purple-500 to-indigo-500",
-    shadow: "shadow-fuchsia-500/25",
-  },
-};
+const TONES: Record<HeroTone, { chip: string; text: string; shadow: string }> =
+  {
+    sky: {
+      chip: "from-sky-500 to-indigo-500",
+      text: "from-sky-500 via-indigo-500 to-fuchsia-500",
+      shadow: "shadow-indigo-500/25",
+    },
+    rose: {
+      chip: "from-rose-500 to-pink-500",
+      text: "from-rose-500 via-pink-500 to-fuchsia-500",
+      shadow: "shadow-pink-500/25",
+    },
+    emerald: {
+      chip: "from-emerald-500 to-teal-500",
+      text: "from-emerald-500 via-teal-500 to-cyan-500",
+      shadow: "shadow-teal-500/25",
+    },
+    violet: {
+      chip: "from-violet-500 to-fuchsia-500",
+      text: "from-violet-500 via-fuchsia-500 to-pink-500",
+      shadow: "shadow-fuchsia-500/25",
+    },
+    amber: {
+      chip: "from-amber-500 to-orange-500",
+      text: "from-amber-500 via-orange-500 to-rose-500",
+      shadow: "shadow-orange-500/25",
+    },
+    fuchsia: {
+      chip: "from-fuchsia-500 to-purple-500",
+      text: "from-fuchsia-500 via-purple-500 to-indigo-500",
+      shadow: "shadow-fuchsia-500/25",
+    },
+  };
 
 /**
  * Standardised hero block for every authenticated content page.
@@ -97,7 +104,9 @@ export function PageHero({
     titleNode = (
       <>
         {before}
-        <span className={`bg-gradient-to-r ${t.text} bg-clip-text text-transparent`}>
+        <span
+          className={`bg-gradient-to-r ${t.text} bg-clip-text text-transparent`}
+        >
           {accent}
         </span>
         {after}
@@ -140,10 +149,12 @@ export function PageHero({
           )}
           {meta && <div className="mt-md">{meta}</div>}
         </div>
-        {actions && (
-          <div className="flex items-center gap-2 flex-wrap shrink-0">{actions}</div>
-        )}
       </motion.div>
+      {actions && (
+        <div className="flex mt-2 items-center gap-2 flex-wrap shrink-0">
+          {actions}
+        </div>
+      )}
     </section>
   );
 }

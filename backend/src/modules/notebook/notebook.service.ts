@@ -34,10 +34,23 @@ export class NotebookService {
     vocabularyId: string,
     note?: string,
   ): Promise<NotebookItemEntity> {
+    // Look up any row (incl. soft-deleted) — the DB unique constraint on
+    // (userId, vocabularyId) ignores soft-delete, so a previously removed
+    // item must be revived instead of inserting a duplicate. `withDeleted`
+    // is required because `deleted` is a @DeleteDateColumn, so TypeORM
+    // otherwise auto-filters `deleted IS NULL`.
     const existing = await this.repo.findOne({
-      where: { userId, vocabularyId, isDeleted: false },
+      where: { userId, vocabularyId },
+      withDeleted: true,
     });
-    if (existing) throw new ConflictException("Already in notebook");
+    if (existing) {
+      if (!existing.isDeleted)
+        throw new ConflictException("Already in notebook");
+      existing.isDeleted = false;
+      existing.deleted = null;
+      existing.note = note?.trim() || null;
+      return this.repo.save(existing);
+    }
 
     const entity = this.repo.create({
       userId,
