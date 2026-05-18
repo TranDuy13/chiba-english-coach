@@ -9,6 +9,7 @@ const PROTECTED_PREFIXES = [
   "/notebook",
   "/profile",
   "/arena",
+  "/games",
 ];
 const ADMIN_PREFIXES = ["/admin"];
 const AUTH_PAGES = ["/login", "/register"];
@@ -51,5 +52,6 @@ export const config = {
     "/admin/:path*",
     "/exam/:path*",
     "/arena/:path*",
+    "/games/:path*",
   ],
 };

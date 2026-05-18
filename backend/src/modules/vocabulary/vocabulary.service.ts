@@ -11,6 +11,7 @@ import { RequestContextService } from "../../common/request-context/request-cont
 import { AuditLogService } from "../../common/audit/audit-log.service";
 import { ROLES, type Role } from "../../common/constants/role.constant";
 import { UserService } from "../user/user.service";
+import { NotebookService } from "../notebook/notebook.service";
 
 import {
   VocabularyEntity,
@@ -31,6 +32,7 @@ export class VocabularyService extends BasePostgresService<
   constructor(
     @InjectRepository(VocabularyEntity) repo: Repository<VocabularyEntity>,
     private readonly userService: UserService,
+    private readonly notebookService: NotebookService,
     requestContext: RequestContextService,
     auditLog: AuditLogService,
   ) {
@@ -62,6 +64,19 @@ export class VocabularyService extends BasePostgresService<
    * - **user** → `pending` (queues into the moderation backlog). Contribution
    *   points are awarded only when an admin approves.
    */
+  async insertRange(
+    dto: CreateVocabularyDto[],
+    authorId: string,
+    authorRole: Role,
+  ): Promise<VocabularyEntity[]> {
+    // Dùng map để biến mảng DTO thành một mảng các Promise
+    const promises = dto.map((element) =>
+      this.createForUser(element, authorId, authorRole),
+    );
+
+    // Đợi tất cả các Promise hoàn thành và trả về mảng kết quả
+    return await Promise.all(promises);
+  }
   async createForUser(
     dto: CreateVocabularyDto,
     authorId: string,
@@ -69,7 +84,7 @@ export class VocabularyService extends BasePostgresService<
   ): Promise<VocabularyEntity> {
     const initialStatus: VocabularyStatus =
       authorRole === ROLES.ADMIN ? "approved" : "pending";
-    return this.ormRepo.save(
+    const saved = await this.ormRepo.save(
       this.ormRepo.create({
         ...dto,
         word: dto.word.trim(),
@@ -81,6 +96,18 @@ export class VocabularyService extends BasePostgresService<
         isDeleted: false,
       }),
     );
+
+    // Auto-pin the new contribution into the author's personal notebook so it
+    // is immediately discoverable while they wait for moderation. Idempotent —
+    // swallow conflicts (e.g. retried request) so the contribute flow never
+    // fails because of an already-existing notebook row.
+    try {
+      await this.notebookService.add(authorId, saved.id, "Đóng góp của tôi");
+    } catch {
+      /* ignore — already in notebook */
+    }
+
+    return saved;
   }
 
   /**

@@ -1,8 +1,17 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
 import { randomUUID } from "crypto";
 
 import { VocabularyService } from "../vocabulary/vocabulary.service";
 import type { VocabularyEntity } from "../vocabulary/entities/vocabulary.entity";
+import { UserService } from "../user/user.service";
+import type { ArenaOutcome } from "../user/user.service";
+import { UserEntity } from "../user/entities/user.entity";
+import { ArenaMatchEntity } from "./entities/arena-match.entity";
+
+/** Standard ELO K-factor for short-form matches. */
+const ELO_K = 24;
 
 /**
  * Real-time 1v1 vocabulary duel.
@@ -51,10 +60,42 @@ interface ArenaMatch {
   finished: boolean;
 }
 
+/** One player's response to a single arena question. */
+export interface ArenaAnswerBreakdown {
+  userId: string;
+  displayName: string;
+  /** The text of the choice they picked, or `null` if they didn't answer. */
+  choice: string | null;
+  /** True if their pick matched `correctIndex`. */
+  correct: boolean;
+  /** ms since the question was emitted, or `null` if unanswered. */
+  responseMs: number | null;
+}
+
+/** Per-question summary attached to the final result. */
+export interface ArenaQuestionBreakdown {
+  index: number;
+  /** Source vocabulary id — lets the FE add the word into a notebook. */
+  vocabularyId: string;
+  prompt: string;
+  phonetic: string | null;
+  correctAnswer: string;
+  answers: ArenaAnswerBreakdown[];
+  /** userId of whoever answered correctly fastest, or `null` if neither did. */
+  fastestCorrectUserId: string | null;
+}
+
 export interface ArenaResultPayload {
   matchId: string;
-  scores: { userId: string; displayName: string; correct: number; totalTimeMs: number }[];
+  scores: {
+    userId: string;
+    displayName: string;
+    correct: number;
+    totalTimeMs: number;
+  }[];
   winnerUserId: string | null; // null = tie
+  /** Per-question breakdown so the FE can render a detailed review. */
+  questions: ArenaQuestionBreakdown[];
 }
 
 const QUESTION_COUNT = 5;
@@ -77,7 +118,12 @@ export class ArenaService {
   /** Reverse index: socketId → queue position (for cancellation). */
   private readonly socketsInQueue = new Set<string>();
 
-  constructor(private readonly vocabularyService: VocabularyService) {}
+  constructor(
+    private readonly vocabularyService: VocabularyService,
+    private readonly userService: UserService,
+    @InjectRepository(ArenaMatchEntity)
+    private readonly arenaMatchRepo: Repository<ArenaMatchEntity>,
+  ) {}
 
   // ── Queue management ──────────────────────────────────────────────────────
 
@@ -187,16 +233,16 @@ export class ArenaService {
    * Advance to the next question (or finish the match).
    * Returns the next question to broadcast, or the final result.
    */
-  advance(matchId: string): {
+  async advance(matchId: string): Promise<{
     next: ArenaQuestion | null;
     result: ArenaResultPayload | null;
-  } {
+  }> {
     const match = this.matches.get(matchId);
     if (!match || match.finished) return { next: null, result: null };
 
     match.questionIndex += 1;
     if (match.questionIndex >= QUESTION_COUNT) {
-      return { next: null, result: this.finalize(match) };
+      return { next: null, result: await this.finalize(match) };
     }
     match.currentQuestionStartedAt = Date.now();
     return {
@@ -205,8 +251,15 @@ export class ArenaService {
     };
   }
 
-  /** Hard-finalize and clean up — used by timers / disconnects. */
-  finalize(match: ArenaMatch): ArenaResultPayload {
+  /**
+   * Hard-finalize and clean up — used by timers / disconnects.
+   *
+   * Async because it also persists the match to Postgres and applies the
+   * ELO delta to both players. Cleanup of in-memory indexes still happens
+   * synchronously up front so a duplicate finalize() during cleanup races
+   * resolves to a no-op.
+   */
+  async finalize(match: ArenaMatch): Promise<ArenaResultPayload> {
     match.finished = true;
     if (match.questionTimer) clearTimeout(match.questionTimer);
     if (match.matchTimer) clearTimeout(match.matchTimer);
@@ -238,13 +291,143 @@ export class ArenaService {
       }
     }
 
-    // Clean up indexes.
+    // Build per-question breakdown so the FE can render a detailed review.
+    const questions: ArenaQuestionBreakdown[] = match.questions.map((q, i) => {
+      const bucket = match.answers[i] ?? new Map<string, PlayerAnswer>();
+      const answers: ArenaAnswerBreakdown[] = match.players.map((p) => {
+        const ans = bucket.get(p.userId);
+        const choiceIdx = ans?.choiceIndex ?? -1;
+        const choice =
+          choiceIdx >= 0 && choiceIdx < q.choices.length
+            ? (q.choices[choiceIdx] ?? null)
+            : null;
+        return {
+          userId: p.userId,
+          displayName: p.displayName,
+          choice,
+          correct: choiceIdx === q.correctIndex,
+          responseMs: ans?.responseMs ?? null,
+        };
+      });
+      // Whoever got it right with the smallest responseMs wins the question.
+      const correctAnswers = answers.filter((a) => a.correct);
+      const fastest = correctAnswers.length
+        ? correctAnswers.reduce((best, cur) =>
+            (cur.responseMs ?? Infinity) < (best.responseMs ?? Infinity)
+              ? cur
+              : best,
+          )
+        : null;
+      return {
+        index: i,
+        vocabularyId: q.vocabularyId,
+        prompt: q.prompt,
+        phonetic: q.phonetic,
+        correctAnswer: q.choices[q.correctIndex] ?? "",
+        answers,
+        fastestCorrectUserId: fastest?.userId ?? null,
+      };
+    });
+
+    // Clean up indexes (do this before async I/O so dup finalize is a no-op).
     for (const p of match.players) {
       this.socketToMatch.delete(p.socketId);
     }
     this.matches.delete(match.matchId);
 
-    return { matchId: match.matchId, scores, winnerUserId };
+    // Persist + apply ELO outside the main game loop.
+    await this.persistAndRate(match, scores, winnerUserId);
+
+    return { matchId: match.matchId, scores, winnerUserId, questions };
+  }
+
+  // ── ELO + history ─────────────────────────────────────────────────────────
+
+  /**
+   * Persist the finished match and update both players' ELO.
+   * Errors are logged but never thrown — the live gameplay flow must not
+   * fail just because the audit write failed.
+   */
+  private async persistAndRate(
+    match: ArenaMatch,
+    scores: ArenaResultPayload["scores"],
+    winnerUserId: string | null,
+  ): Promise<void> {
+    try {
+      const [pA, pB] = match.players;
+      const sA = scores.find((s) => s.userId === pA?.userId);
+      const sB = scores.find((s) => s.userId === pB?.userId);
+      if (!pA || !pB || !sA || !sB) return;
+
+      const ratingA = await this.fetchRating(pA.userId);
+      const ratingB = await this.fetchRating(pB.userId);
+      const outcomeA: ArenaOutcome =
+        winnerUserId === null ? "draw" : winnerUserId === pA.userId ? "win" : "loss";
+      const outcomeB: ArenaOutcome =
+        winnerUserId === null ? "draw" : winnerUserId === pB.userId ? "win" : "loss";
+
+      const deltaA = this.eloDelta(ratingA, ratingB, outcomeA);
+      const deltaB = this.eloDelta(ratingB, ratingA, outcomeB);
+
+      await Promise.all([
+        this.userService.applyArenaOutcome(pA.userId, deltaA, outcomeA),
+        this.userService.applyArenaOutcome(pB.userId, deltaB, outcomeB),
+      ]);
+
+      await this.arenaMatchRepo.save(
+        this.arenaMatchRepo.create({
+          matchId: match.matchId,
+          playerAId: pA.userId,
+          playerADisplayName: pA.displayName,
+          playerACorrect: sA.correct,
+          playerATotalMs: sA.totalTimeMs,
+          playerARatingDelta: deltaA,
+          playerBId: pB.userId,
+          playerBDisplayName: pB.displayName,
+          playerBCorrect: sB.correct,
+          playerBTotalMs: sB.totalTimeMs,
+          playerBRatingDelta: deltaB,
+          winnerUserId,
+          isDeleted: false,
+        }),
+      );
+    } catch (err) {
+      this.logger.error(
+        `Failed to persist arena match ${match.matchId}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  private async fetchRating(userId: string): Promise<number> {
+    try {
+      const u: UserEntity = await this.userService.getById(userId);
+      return u.arenaRating ?? 1000;
+    } catch {
+      return 1000;
+    }
+  }
+
+  /** Standard ELO delta with K-factor 24, returned as a rounded integer. */
+  private eloDelta(
+    self: number,
+    opponent: number,
+    outcome: ArenaOutcome,
+  ): number {
+    const expected = 1 / (1 + Math.pow(10, (opponent - self) / 400));
+    const actual = outcome === "win" ? 1 : outcome === "draw" ? 0.5 : 0;
+    return Math.round(ELO_K * (actual - expected));
+  }
+
+  // ── History / leaderboard queries (used by ArenaController) ──────────────
+
+  async history(userId: string, limit = 20): Promise<ArenaMatchEntity[]> {
+    return this.arenaMatchRepo
+      .createQueryBuilder("m")
+      .where("m.isDeleted = :d", { d: false })
+      .andWhere("(m.playerAId = :u OR m.playerBId = :u)", { u: userId })
+      .orderBy("m.created", "DESC")
+      .limit(limit)
+      .getMany();
   }
 
   /** Bind setTimeout handles for cleanup. */
@@ -272,15 +455,18 @@ export class ArenaService {
    * Handle player disconnect mid-match — forfeit gracefully.
    * Returns the result if the match should now end.
    */
-  handleDisconnect(socketId: string): {
+  async handleDisconnect(socketId: string): Promise<{
     matchId: string;
     result: ArenaResultPayload;
-  } | null {
+    socketIds: string[];
+  } | null> {
     this.cancelQueue(socketId);
     const match = this.getMatchBySocket(socketId);
     if (!match) return null;
-    const result = this.finalize(match);
-    return { matchId: match.matchId, result };
+    // Snapshot socket ids BEFORE finalize cleans up indexes.
+    const socketIds = match.players.map((p) => p.socketId);
+    const result = await this.finalize(match);
+    return { matchId: match.matchId, result, socketIds };
   }
 
   // ── Utilities ─────────────────────────────────────────────────────────────

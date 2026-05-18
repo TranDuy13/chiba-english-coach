@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Sparkles, Trophy } from "lucide-react";
 
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PageHero } from "@/components/shell/page-hero";
 import { vocabularyService } from "@/lib/services";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/stores/auth.store";
@@ -73,25 +73,20 @@ export default function ContributePage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-md py-lg md:px-lg">
-      <motion.header
-        initial={{ y: 8, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.4 }}
-      >
-        <span className="inline-flex items-center gap-1.5 rounded-apple-pill bg-primary/10 px-3 py-1 text-caption-strong text-primary">
-          <Trophy className="size-3.5" />
-          BXH Đại sứ
-        </span>
-        <h1 className="mt-md text-display-lg tracking-apple">
-          Đóng góp một từ vựng
-        </h1>
-        <p className="mt-1 text-body text-muted-foreground">
-          {isAdmin
+    <div className="relative mx-auto max-w-2xl px-md py-lg md:px-lg">
+      <PageHero
+        eyebrow="BXH Đại sứ"
+        title="Đóng góp một từ vựng"
+        accent="từ vựng"
+        description={
+          isAdmin
             ? "Bạn là admin — từ vựng bạn thêm vào sẽ được duyệt ngay."
-            : "Mỗi từ sẽ được admin duyệt trước khi xuất hiện. Mỗi lượt duyệt thành công bạn nhận +1 điểm đại sứ."}
-        </p>
-      </motion.header>
+            : "Mỗi từ sẽ được admin duyệt trước khi xuất hiện. Mỗi lượt duyệt thành công bạn nhận +1 điểm đại sứ."
+        }
+        icon={Trophy}
+        tone="amber"
+        decorVariant="warm"
+      />
 
       <form
         onSubmit={onSubmit}

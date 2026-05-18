@@ -22,11 +22,13 @@ export class AddFavoriteDto {
 }
 
 export class ListFavoritesDto {
-  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
+  // Up to 500 so the "Theo ngày" view in /notebook can load the full
+  // book in one shot without paginating between buckets.
+  @ApiPropertyOptional({ minimum: 1, maximum: 500, default: 20 })
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(500)
   limit?: number;
 
   @ApiPropertyOptional({ minimum: 1 })

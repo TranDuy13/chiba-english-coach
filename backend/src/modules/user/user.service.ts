@@ -28,8 +28,14 @@ export interface PublicUser {
   age: number | null;
   address: string | null;
   achievement: AchievementTier;
+  arenaRating: number;
+  arenaWins: number;
+  arenaLosses: number;
+  arenaDraws: number;
   created: Date;
 }
+
+export type ArenaOutcome = "win" | "loss" | "draw";
 
 @Injectable()
 export class UserService extends BasePostgresService<UserEntity, UserDto> {
@@ -172,7 +178,42 @@ export class UserService extends BasePostgresService<UserEntity, UserDto> {
       age: u.age,
       address: u.address,
       achievement: resolveAchievement(u.contributionPoints ?? 0),
+      arenaRating: u.arenaRating ?? 1000,
+      arenaWins: u.arenaWins ?? 0,
+      arenaLosses: u.arenaLosses ?? 0,
+      arenaDraws: u.arenaDraws ?? 0,
       created: u.created,
     };
+  }
+
+  /** Atomically apply an arena outcome — used by `ArenaService.finalize`. */
+  async applyArenaOutcome(
+    userId: string,
+    ratingDelta: number,
+    outcome: ArenaOutcome,
+  ): Promise<void> {
+    const entity = await this.ormRepo.findOne({
+      where: { id: userId, isDeleted: false },
+    });
+    if (!entity) return;
+    entity.arenaRating = Math.max(
+      100,
+      (entity.arenaRating ?? 1000) + ratingDelta,
+    );
+    if (outcome === "win") entity.arenaWins = (entity.arenaWins ?? 0) + 1;
+    else if (outcome === "loss") entity.arenaLosses = (entity.arenaLosses ?? 0) + 1;
+    else entity.arenaDraws = (entity.arenaDraws ?? 0) + 1;
+    await this.ormRepo.save(entity);
+  }
+
+  /** Top arena players by rating. */
+  async arenaLeaderboard(limit = 20): Promise<PublicUser[]> {
+    const rows = await this.ormRepo
+      .createQueryBuilder("u")
+      .where("u.isDeleted = :d", { d: false })
+      .orderBy("u.arenaRating", "DESC")
+      .limit(limit)
+      .getMany();
+    return rows.map(UserService.toPublic);
   }
 }

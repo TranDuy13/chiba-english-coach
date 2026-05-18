@@ -1,5 +1,6 @@
 import { apiPost } from "@/lib/api";
 import type {
+  ArenaMatchRow,
   Exam,
   ExamAttempt,
   ExamLevel,
@@ -62,6 +63,22 @@ export const flashcardService = {
       "/flashcard/timeseries",
       { days },
     ),
+  mastered: (page = 1, limit = 50) =>
+    apiPost<PaginatedResult<FlashcardDue>>("/flashcard/mastered", {
+      page,
+      limit,
+    }),
+  deck: (
+    opts: {
+      page?: number;
+      limit?: number;
+      status?: "due" | "learning" | "mastered";
+    } = {},
+  ) => apiPost<PaginatedResult<FlashcardDue>>("/flashcard/deck", opts),
+  relearn: (vocabularyIds: string[]) =>
+    apiPost<{ updated: number }>("/flashcard/relearn", { vocabularyIds }),
+  studyVocabs: (vocabularyIds: string[]) =>
+    apiPost<FlashcardDue[]>("/flashcard/studyVocabs", { vocabularyIds }),
 };
 
 export const notebookService = {
@@ -89,6 +106,13 @@ export const reportService = {
     apiPost<PaginatedResult<VocabularyReport>>("/report/list", filter),
   adminResolve: (reportId: string, status: ReportStatus) =>
     apiPost<VocabularyReport>("/report/resolve", { reportId, status }),
+};
+
+export const arenaService = {
+  history: (limit = 20) =>
+    apiPost<ArenaMatchRow[]>("/arena/history", { limit }),
+  leaderboard: (limit = 20) =>
+    apiPost<PublicUser[]>("/arena/leaderboard", { limit }),
 };
 
 export const examService = {

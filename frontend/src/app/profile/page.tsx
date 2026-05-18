@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { Award, Save } from "lucide-react";
+import { Award, Save, UserCircle2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PageHero } from "@/components/shell/page-hero";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/stores/auth.store";
@@ -89,6 +90,10 @@ export default function ProfilePage() {
               Danh hiệu: {user.achievement.label}
             </span>
           )}
+          <span className="rounded-apple-pill border border-apple-hairline px-3 py-0.5 text-fine-print">
+            ELO Đấu trường: <strong className="text-primary">{user.arenaRating}</strong>
+            {" "}({user.arenaWins}W·{user.arenaLosses}L·{user.arenaDraws}D)
+          </span>
         </div>
       </section>
 

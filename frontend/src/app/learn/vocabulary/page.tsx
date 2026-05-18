@@ -2,12 +2,14 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { motion } from "framer-motion";
-import { Heart, Plus, Search, Volume2 } from "lucide-react";
+import { BookOpen, Heart, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ReportButton } from "@/components/report/report-dialog";
+import { SpeakButton } from "@/components/speak/speak-button";
+import { PageHero } from "@/components/shell/page-hero";
 import {
   flashcardService,
   notebookService,
@@ -64,13 +66,16 @@ export default function VocabularyLibraryPage() {
   };
 
   return (
-    <div className="mx-auto max-w-apple-grid px-md py-lg md:px-lg">
-      <header>
-        <h1 className="text-display-lg tracking-apple">Thư viện từ vựng</h1>
-        <p className="mt-1 text-body text-muted-foreground">
-          Lọc theo cấp độ, tìm kiếm và thêm vào deck Flashcard của bạn.
-        </p>
-      </header>
+    <div className="relative mx-auto max-w-apple-grid px-md py-lg md:px-lg">
+      <PageHero
+        eyebrow="Thư viện"
+        title="Khám phá từ vựng"
+        accent="từ vựng"
+        description="Lọc theo cấp độ, tìm kiếm và thêm vào deck Flashcard của bạn."
+        icon={BookOpen}
+        tone="sky"
+        decorVariant="cool"
+      />
 
       <form
         onSubmit={onSearch}
@@ -178,13 +183,6 @@ function VocabCard({ vocab, index }: { vocab: Vocabulary; index: number }) {
     }
   };
 
-  const speak = () => {
-    if (typeof window === "undefined") return;
-    const utter = new SpeechSynthesisUtterance(vocab.word);
-    utter.lang = "en-US";
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
-  };
 
   return (
     <motion.article
@@ -200,10 +198,8 @@ function VocabCard({ vocab, index }: { vocab: Vocabulary; index: number }) {
             <p className="text-caption text-muted-foreground">{vocab.phonetic}</p>
           )}
         </div>
-        <div className="flex gap-1">
-          <Button variant="ghost" size="icon-sm" onClick={speak} aria-label="Phát âm">
-            <Volume2 className="size-4" />
-          </Button>
+        <div className="flex gap-1 items-center">
+          <SpeakButton text={vocab.word} />
           <Button
             variant="ghost"
             size="icon-sm"

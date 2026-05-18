@@ -6,8 +6,10 @@ Tổng hợp những module/endpoint/UI đã build. Đọc tài liệu này trư
 **Round 2**: Report (5 lượt → ẩn) + Exam (config + làm bài + BXH) + Achievement (danh hiệu theo điểm)
 **Round 3**: UGC Moderation (user → pending → admin duyệt + cộng điểm) + Learning Analytics (timeseries + biểu đồ)
 **Round 4**: Arena 1v1 (Socket.IO matchmaking + real-time 5 câu / 60s) + Xuất PDF sổ tay (print-page, không cần lib server)
+**Round 5**: Arena history & ELO ranking (lưu trận vào Postgres + công thức ELO K=24 + trang /arena/history + BXH ELO)
+**Round 6 (UX)**: TTS speed per-word (popover kiểu Google Translate) · Flashcard 3D flip + **swipe trái/phải** + **mũi tên hai bên card** + **Listen mode (nghe → đoán nghĩa, 4 đáp án)** + auto-pronounce + keyboard shortcuts · Tabs "Ôn hôm nay" / "Toàn deck" / "Đã thuộc" + "Học lại" + "Ôn ngay" · **"Thêm từ" inline** trong Flashcard / Notebook · **Auto-pin contribute vào sổ tay** tác giả · **"Ôn tập" từ Notebook** → flashcard · Daily streak · Dark-mode toggle · **/games: Word Search + Dictation** · **UI refresh** (DecorBlobs + gradient tiles + colorful headers) · **Header trim + FeatureDrawer** floating bên trái (Compass) gom hết tính năng vào sheet chia nhóm · **PageHero** chuẩn hoá trên mọi trang user · **Arena polish** (idle/queue/done với gradient + animation) · **"Theo ngày" view** trong Notebook + DeckMode + MasteredMode (multi-select theo nhóm ngày hoặc từng từ → ôn linh hoạt)
 
-Cập nhật lần cuối: 2026-05-15.
+Cập nhật lần cuối: 2026-05-16.
 
 ---
 
@@ -25,6 +27,7 @@ Cập nhật lần cuối: 2026-05-15.
 - **Analytics (Round 3)**: `flashcard.timeseries(days)` trả mảng `{date, reviewed, mastered}` theo từng ngày (zero-fill cho ngày không có review). Tối đa 180 ngày. Học viên xem ở `/learn/analytics`.
 - **Arena (Round 4)**: 1v1 real-time qua Socket.IO. 5 câu trắc nghiệm, 60s tổng + 10s watchdog mỗi câu. State giữ in-memory ở `ArenaService` (queue FIFO + `Map<matchId, ArenaMatch>` + reverse index `socketId → matchId`). Tie-break theo `totalTimeMs`. Disconnect giữa trận = đối thủ thắng. Auth qua `socket.handshake.auth.token` (JWT), decode bằng `JwtService`.
 - **Export PDF (Round 4)**: thay vì lib server, tận dụng `window.print()` — trang `/notebook/print` render layout in tối ưu (A4, margin 16–18mm, mỗi từ là `break-inside-avoid`); user Save as PDF từ dialog in trình duyệt.
+- **Arena ELO (Round 5)**: Mỗi user có `arenaRating` seed 1000 + `arenaWins / arenaLosses / arenaDraws`. Công thức ELO chuẩn K=24: `expected = 1/(1+10^((rOpp-rSelf)/400))`, `delta = K*(actual − expected)` với actual = 1/0.5/0. Bottom-cap rating ở 100. Trận sau khi finalize được persist vào `ArenaMatchEntity` (id, matchId unique, cả hai player + điểm + delta + winnerUserId).
 
 ---
 
@@ -316,7 +319,181 @@ npm run build            # → .next/
 
 ---
 
-## 8. Điểm chưa làm (để bổ sung khi mở module mới)
+## 8. Round 5 — Modules đã build thêm
+
+### 8.1 Backend (`backend/src`)
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `modules/user/entities/user.entity.ts` | Thêm 4 cột: `arenaRating int default 1000` (indexed), `arenaWins/arenaLosses/arenaDraws int default 0`. |
+| `modules/user/user.service.ts` | `PublicUser` thêm `arenaRating + arenaWins/Losses/Draws`. `toPublic` chiếu các cột với default fallback.<br>• `applyArenaOutcome(userId, ratingDelta, outcome)` — atomic update, cap rating ≥ 100, tăng W/L/D theo outcome.<br>• `arenaLeaderboard(limit)` — sort `arenaRating DESC`.<br>• Thêm type `ArenaOutcome = "win"|"loss"|"draw"`. |
+| `modules/arena/entities/arena-match.entity.ts` | Postgres entity `arena_matches` lưu mỗi trận: `matchId` unique, `playerA/B Id+displayName+correct+totalMs+ratingDelta`, `winnerUserId nullable` (null = hoà), `reason` optional. Indexes `(playerAId)`, `(playerBId)`, `(created)`. |
+| `modules/arena/arena.service.ts` | • Inject thêm `UserService` + `Repository<ArenaMatchEntity>`.<br>• `finalize` đổi thành `async` — tính ELO, gọi `applyArenaOutcome` cho cả hai bên (Promise.all), persist `ArenaMatchEntity`. Errors swallowed + logged để không phá flow real-time.<br>• `advance` cũng async (gọi `finalize`).<br>• `handleDisconnect` async.<br>• `eloDelta(self, opponent, outcome)` — chuẩn ELO `K=24`, làm tròn integer.<br>• `history(userId, limit)` — query `(playerAId = userId OR playerBId = userId)`, sort `created DESC`. |
+| `modules/arena/arena.gateway.ts` | `handleDisconnect`, `advanceMatch` đổi sang async + `await`. Question timer dùng `void this.advanceMatch(...)`; match timer dùng IIFE async để chờ `finalize` xong rồi emit `arena:end`. |
+| `modules/arena/arena.controller.ts` (mới) | REST endpoints song song gateway:<br>`POST /arena/history` (`@CurrentUser`) → 20 trận gần nhất.<br>`POST /arena/leaderboard` → top ELO toàn hệ thống. |
+| `modules/arena/arena.module.ts` | Thêm `TypeOrmModule.forFeature([ArenaMatchEntity])` + đăng ký `ArenaController`. |
+
+### 8.2 Frontend (`frontend/src`)
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `lib/types.ts` | `PublicUser` thêm 4 trường arena. Thêm `ArenaMatchRow` (đối xứng entity backend). |
+| `lib/services.ts` | `arenaService.history(limit)` + `arenaService.leaderboard(limit)`. |
+| `app/arena/page.tsx` | Header thêm "ELO card" bên phải (rating + W/L/D) + link `Lịch sử`. |
+| `app/arena/history/page.tsx` (mới) | 2 cột: 20 trận gần nhất (W/L/D chip + delta ELO màu xanh/đỏ/grey) + Top ELO 10 user (huy chương top 3, đánh dấu "(bạn)"). |
+| `app/profile/page.tsx` | Profile card hiển thị thêm hàng `ELO Đấu trường: <rating> (WLD)`. |
+
+### 8.3 Routes mới
+
+| Route | Audience | Mô tả |
+| --- | --- | --- |
+| `/arena/history` | user | Lịch sử đối kháng + BXH ELO |
+
+### 8.4 Lưu ý integration
+
+- **Migration**: vì 4 cột arena được thêm vào `UserEntity` và bảng `arena_matches` mới, dev có `synchronize: true` nên TypeORM tự ALTER TABLE; production phải tạo migration thủ công (script gợi ý: `ALTER TABLE users ADD COLUMN arenaRating int NOT NULL DEFAULT 1000, …` + `CREATE TABLE arena_matches …`).
+- **ELO bottom cap = 100** để tránh rating tụt xuống quá thấp / âm. Nếu muốn áp dụng "decay" cho người không chơi, viết thêm cron service.
+- **Disconnect counts as full loss**: nếu cả 2 chưa trả lời câu nào, ELO vẫn dịch chuyển vì outcome đã xác định bởi winnerUserId (server chọn người còn lại làm winner). Có thể tinh chỉnh thành "no rating change" nếu match < N câu được trả lời.
+- Trang `/arena` đang dùng `useAuth().user` → snapshot tại thời điểm trang render. Sau khi đấu xong, ELO mới chưa reflect cho tới khi `AuthBootstrap.refresh()` lần sau hoặc reload trang. Có thể bật `refresh()` ngay sau `arena:end` để cập nhật chip realtime.
+
+---
+
+## 9. Round 6 — Modules đã build thêm (UX-focused)
+
+### 9.1 Backend (`backend/src`)
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `modules/flashcard/flashcard.service.ts` | • `mastered(userId, page, limit)` — paginate progress đã thuộc, eager join vocabulary.<br>• `relearn(userId, vocabularyIds[])` — UPDATE `box=1, correctStreak=0, mastered=false, nextReviewAt=NOW()` cho các id chọn.<br>• `allInDeck(userId, { page, limit, status? })` — paginate **tất cả** thẻ trong deck của user; `status` optional ∈ `due | learning | mastered` để lọc tab. |
+| `modules/flashcard/flashcard.controller.ts` | Thêm 3 endpoint: `POST /flashcard/mastered`, `POST /flashcard/relearn`, `POST /flashcard/deck`. Tất cả `@CurrentUser`-bound, không cần admin role. |
+
+### 9.2 Frontend (`frontend/src`)
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `stores/preferences.store.ts` (mới) | Zustand persist `{ ttsRate, ttsLang, autoPronounce }` (default `1×`, `en-US`, auto-pronounce ON). Bốn rate cố định `TTS_RATES = [0.25, 0.5, 1, 2]`. |
+| `stores/streak.store.ts` (mới) | Daily streak Duolingo-style. `bump()` chỉ tăng một lần / calendar day (UTC ISO date); gap >= 2 days reset về 1. Trả `{ current, longest, lastDay }`. |
+| `lib/use-speak.ts` (mới) | Hook `useSpeak()` → `{ speak(text), rate }` — wrap `SpeechSynthesisUtterance` áp dụng rate + lang từ preferences store. |
+| `components/speak/speak-button.tsx` (mới) | **Per-word** speak button (theo style Google Translate). Layout `[ 🔊 1× ] [ ▾ ]` — nửa trái phát ở rate hiện tại, nửa phải mở Popover 4 rate (label: rất chậm / chậm / thường / nhanh). Click rate trong popover sẽ set preference + replay ngay. Variant `inline` (header card) hoặc `lg` (mặt thẻ flashcard). |
+| `components/shell/preferences-controls.tsx` | Gỡ pill TTS speed (theo yêu cầu user — chỉnh per-word, không chỉnh global). Chỉ còn icon Sun/Moon dark-mode toggle. |
+| `components/theme-provider.tsx` (mới) | Wrap `next-themes/ThemeProvider` (attribute=class, defaultTheme=light, enableSystem). |
+| `app/layout.tsx` | Mount `<ThemeProvider>` + `suppressHydrationWarning` trên `<html>`. |
+| `components/shell/site-header.tsx` | Thêm `StreakChip` (icon `Flame` + số ngày, chỉ hiện khi `current > 0`) + `PreferencesControls` (dark toggle). |
+| `app/learn/vocabulary/page.tsx` | Card từ vựng — thay icon Volume2 + `useSpeak` bằng `<SpeakButton text={vocab.word} />`. |
+| `app/notebook/page.tsx` | Card sổ tay — thay icon Volume2 bằng `<SpeakButton>`. |
+| `app/flashcard/page.tsx` | **Refactor lớn**:<br>• Top-level tabs **Ôn hôm nay** / **Toàn deck** / **Đã thuộc** (mỗi tab là component riêng `StudyMode` / `DeckMode` / `MasteredMode`).<br>• FlashcardPage giữ shared `customQueue?: FlashcardDue[] \| null`. Khi user bấm "Ôn ngay" từ Toàn deck / Đã thuộc, set queue + chuyển tab sang `study`. Bấm tab "Ôn hôm nay" sẽ clear customQueue.<br>• `StudyMode({customQueue, onExitCustom})`: card flip 3D (`rotateY`, `backfaceVisibility`, perspective 1200px) → click thẻ hoặc Space để lật. Banner "Phiên ôn tuỳ chọn" + nút Thoát khi `isCustomSession`. Auto-pronounce mặt trước sau 150ms khi card mới xuất hiện (toggle BẬT/TẮT inline). Keyboard shortcuts: `Space` lật, `1` chưa thuộc, `2` đã thuộc, `P` phát âm, `←/→` chuyển thẻ. 2 nút Prev/Next (ChevronLeft/Right) bên cạnh chỉ số (idx+1 / total) cho phép duyệt qua queue không cần review. Streak tự `bump()` sau mỗi review.<br>• `DeckMode({onStudy})`: paginated 100 thẻ, filter sub-tabs (Tất cả / Đến hạn / Đang học / Đã thuộc), badge trạng thái + box + ngày đến hạn. Mỗi thẻ có icon BookOpen "Ôn thẻ này"; header có nút "Ôn cả tab (N)".<br>• `MasteredMode({onStudy})`: multi-select checkbox + 2 action: "Ôn (N)" (chạy lại phiên flashcard, không reset) và "Học lại (N)" (gọi `relearn(ids)` reset về box 1). Mỗi thẻ cũng có icon BookOpen ôn ngay. |
+
+### 9.3 Tính năng UX mới
+
+- **TTS speed per-word**: Popover next to mỗi pronunciation button — gồm 4 mức `0.25× / 0.5× / 1× / 2×` kèm nhãn tiếng Việt. Lựa chọn lưu vào `usePreferences` (Zustand persist) → tất cả SpeakButton tự đồng bộ.
+- **Flashcard flip animation**: 3D rotateY với easing Apple `cubic-bezier(0.28, 0, 0.27, 1)`. Front/back layered absolute với `backfaceVisibility: hidden`.
+- **Auto-pronounce**: Toggle "Auto BẬT/TẮT" nhỏ ngay dưới progress bar, lưu vào preferences.
+- **Keyboard shortcuts**: hint dòng cuối (`Space lật · 1 chưa thuộc · 2 đã thuộc · P phát âm · ←/→ chuyển thẻ`).
+- **Daily streak (🔥)**: Tự tăng sau mỗi review. Chip cam trong header.
+- **Dark mode**: Icon Sun/Moon trong header → toggle next-themes (`.dark` class).
+
+### 9.4 Lưu ý integration
+
+- `SpeakButton` không tự dùng `useSpeak` cho dropdown items — nó tạo `SpeechSynthesisUtterance` trực tiếp với rate vừa được chọn, sau `requestAnimationFrame` để store kịp cập nhật. Cần Popover sticky open cho đến khi user click chọn rate.
+- `StreakChip` ẩn khi `current = 0` (avoid clutter). Long-term: thêm trang `/streak` show calendar heatmap.
+- `auto-pronounce` chỉ kích hoạt mặt **trước** thẻ — không tự đọc khi user lật ra mặt sau (Vietnamese meaning).
+- Khi user thêm từ vào deck (`vocabularyService.add` ở `/learn/vocabulary`), thẻ mới có `nextReviewAt = NOW()` → xuất hiện ngay ở tab **Ôn hôm nay** **và** **Toàn deck → Đến hạn**. Trước Round 6 user phàn nàn "không biết từ vừa thêm đi đâu" — đã giải quyết bằng tab Toàn deck.
+
+### 9.5 Round 6 patch — Notebook-first contribute flow
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `backend/modules/vocabulary/vocabulary.module.ts` | Import `NotebookModule` để inject `NotebookService`. |
+| `backend/modules/vocabulary/vocabulary.service.ts` | `createForUser` sau khi save thành công sẽ gọi `notebookService.add(authorId, savedVocab.id, "Đóng góp của tôi")` trong try/catch (idempotent — bỏ qua nếu trùng). User contribute → vào sổ tay riêng ngay, vẫn `status='pending'` (không hiện ở `/learn/vocabulary` public). |
+| `backend/modules/flashcard/flashcard.service.ts` | `studyVocabularies(userId, vocabularyIds)` — upsert deck rồi return `FlashcardDue[]` theo đúng thứ tự caller. |
+| `backend/modules/flashcard/flashcard.controller.ts` | `POST /flashcard/studyVocabs` body `{ vocabularyIds }`. |
+| `frontend/stores/study-session.store.ts` (mới) | Zustand non-persisted: `{ queue, label, setQueue, consume }`. Dùng cho cross-route handoff Notebook → Flashcard. `consume()` lấy snapshot + clear ngay (tránh replay khi reload/quay lại). |
+| `frontend/lib/services.ts` | `flashcardService.studyVocabs(ids)`. |
+| `frontend/components/vocabulary/add-vocabulary-dialog.tsx` (mới) | Reusable `<AddVocabularyDialog onCreated?/>`. Form giống `/learn/contribute` (word, IPA, partOfSpeech, meaning, example, topic, level). Toast khác nhau cho admin (duyệt ngay) vs user thường (vào sổ tay chờ duyệt). |
+| `frontend/app/notebook/page.tsx` | Header thêm 2 nút lớn: **Ôn tập** (gọi `studyVocabs(ids)` → `setQueue` → `router.push("/flashcard")`) và **Thêm từ** (mở dialog, reload list khi created). Mỗi card hiển thị badge trạng thái `Đã duyệt / Chờ duyệt / Bị từ chối / Đã ẩn` lấy từ `vocabulary.status` (chỉ hiện badge nếu không phải `approved` để giảm noise). Sub-title nói rõ "Từ vựng bạn tự thêm sẽ chỉ hiện ở đây cho đến khi admin duyệt." |
+| `frontend/app/flashcard/page.tsx` | • Header thêm `<AddVocabularyDialog>` góc phải.<br>• Trên mount: `consumeSession()` → nếu có queue thì set customQueue + customLabel ("Sổ tay") + chuyển tab `study`.<br>• `StudyMode` nhận thêm `customLabel`. Banner phiên tuỳ chọn hiển thị "Phiên ôn tuỳ chọn · từ Sổ tay — N thẻ".<br>• Card flip wrap trong `motion.div drag="x" dragSnapToOrigin` — vuốt **phải > 120px** = correct, vuốt **trái > 120px** = wrong (chỉ kích hoạt khi `flipped`, không trigger nếu chưa lật). |
+
+### 9.6 Flow đóng góp mới (end-to-end)
+
+1. User bấm **Thêm từ** ở bất kỳ trang nào (Notebook / Flashcard / `/learn/contribute`).
+2. Backend: `VocabularyEntity` lưu `status='pending'` + `NotebookItemEntity` cho author tự động được tạo.
+3. User thấy ngay trong Notebook (badge `Chờ duyệt`). `/learn/vocabulary` public vẫn ẩn vì filter `status='approved'`.
+4. Admin vào `/admin/vocabulary` filter `pending` → bấm ✓ duyệt → `vocabulary.status='approved'` + author nhận +1 điểm.
+5. Từ trở thành global ở `/learn/vocabulary`. Vẫn còn trong sổ tay author.
+
+### 9.7 Listen mode + side arrows + Games
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `app/flashcard/page.tsx` — StudyMode | Mode switcher `Lật thẻ` ⟷ `Nghe → đoán nghĩa`. Khi vào Listen, hiển thị `<ListenCard>` thay cho flip card. 2 nút mũi tên overlay trái/phải bên hông card (kích thước 40px, halo background + border, disabled ở đầu/cuối queue) — bấm nhanh để chuyển thẻ không cần review. |
+| `app/flashcard/page.tsx` — `<ListenCard>` (mới) | Auto-play phát âm khi mount + nút Volume lớn để nghe lại. 4 đáp án trắc nghiệm (correct + 3 distractor lấy từ `queue`, padding nếu queue ngắn). Đúng → flash xanh → `onAnswer("correct")` sau 600ms; Sai → flash đỏ + reveal đáp án đúng + nút "Tiếp" để gửi `onAnswer("wrong")`. |
+| `lib/word-search.ts` (mới) | Pure utilities: `generatePuzzle(words, size)` (random place H/V + reversed, longest-first, max 80 attempts mỗi từ), `cellsFor(placement)`, `lineLetters(grid, start, end)` (xác định cells trên đường thẳng), `matchWord(letters, words)` (so xuôi + ngược). Không động đến React. |
+| `app/games/layout.tsx` + `app/games/page.tsx` | Layout dùng SiteHeader. Index card cho mỗi game. |
+| `app/games/word-search/page.tsx` | Lưới 12×12, source `deck` hoặc `notebook` (tabs). Touch + mouse drag chọn cells (`onPointerDown`/`Move`/`Up` + `elementFromPoint` cho touch). Chỉ chấp nhận selection thẳng hàng / cột. Highlight cells xanh khi tìm được; sidebar liệt kê words với meaning reveal. Win screen + nút "Lưới mới". |
+| `app/games/dictation/page.tsx` | Session 10 câu lấy random từ deck/notebook. Auto-play khi mount + nút nghe lại. Input gõ → `normalize` (NFD strip diacritics + lowercase + punctuation strip + collapse whitespace) → so với word. Sai sẽ reveal correct + meaning + cho phép tiếp. Cuối session: summary chi tiết từng câu (✓/✗ + nội dung gõ sai). Có nút "Xem gợi ý" hiện độ dài + chữ cái đầu. |
+| `components/shell/site-header.tsx` | Nav user thêm `Trò chơi` (`/games`, icon `Gamepad2`). |
+| `middleware.ts` | `PROTECTED_PREFIXES` + matcher thêm `/games`. |
+
+### 9.9 UI refresh patch — shared PageHero + FeatureDrawer
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `components/shell/page-hero.tsx` (mới) | Shared hero block: chip gradient + title + optional gradient accent slice + back link + actions + meta + DecorBlobs nền. 6 tone (`sky / rose / emerald / violet / amber / fuchsia`) đồng bộ giữa các trang. |
+| `components/shell/feature-drawer.tsx` (mới) | Floating left-bottom button (Compass icon, gradient sky→indigo→fuchsia, shadow lớn) mở `<Sheet side="left">` chứa **toàn bộ tính năng** chia 6 nhóm: Học tập / Thử thách / Trò chơi / Cộng đồng / Cá nhân / Quản trị. Mỗi item có icon gradient riêng + description. Auto-close khi đổi route. Hiện streak + danh hiệu + điểm đóng góp ở phần header drawer. |
+| `components/shell/site-header.tsx` | Rebuild lớn:<br>• Trim nav xuống **4 mục** (Trang chính / Flashcard / Trò chơi / Sổ tay) — phần còn lại nằm trong FeatureDrawer.<br>• Logo: gradient ô vuông sky→indigo→fuchsia + tên app gradient text.<br>• Active state: gradient sky→indigo pill + white text + shadow (rõ ràng hơn).<br>• Streak chip: gradient amber→orange với fire icon trắng.<br>• Avatar bubble gradient + tách divider giữa các vùng. Logo + admin button + user card đều có border + backdrop-blur.<br>• Mobile fallback: horizontal scroll strip dưới logo cho 4 items.<br>• Header có `whitespace-nowrap` ở mọi label để không bao giờ wrap. |
+| `app/{learn,flashcard,notebook,profile,arena,games}/layout.tsx` | Mount `<FeatureDrawer />` ngay sau `<main>` ở mọi layout user. Floating button luôn truy cập được. |
+| `app/arena/page.tsx` | Refactor:<br>• Title đổi sang "Thi đấu nhanh" (accent "nhanh") — không còn wrap xấu.<br>• ELO card + Lịch sử button chuyển xuống `meta` row dưới description, có icon Trophy trong card + gradient text rating.<br>• Idle screen: gradient nền fuchsia→pink + 2 blob góc + icon Swords trong vòng tròn gradient lớn (size-20) với spring animation + title gradient + CTA gradient + hint ELO ±24.<br>• Queueing screen: gradient sky→indigo + spinner ring kép animate rotate.<br>• Done screen: gradient nền theo kết quả (emerald-win / amber-tie / rose-loss) + icon Crown/Swords/Trophy gradient + ScoreCard component có gradient text điểm khi thắng. |
+| `app/{learn/vocabulary,learn/contribute,learn/exams,learn/analytics,arena,arena/history,profile,games/word-search,games/dictation}/page.tsx` | Header chuẩn hoá dùng `<PageHero>` — eyebrow chip gradient + gradient accent text trong title + DecorBlobs sau hero + back link với những trang con (game subpages, arena/history). Actions sang phải, không wrap chữ. |
+
+### 9.11 In-page flashcard session — Notebook không navigate
+
+User feedback: chọn 2 từ rồi bấm "Ôn ngày" thì page nhảy sang `/flashcard` và phải ôn lại cả deck — không tiện trên mobile. Muốn render flashcard ngay trên `/notebook` với đúng selection.
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `components/flashcard/flashcard-session.tsx` (mới) | Component self-contained `<FlashcardSession queue label? onExit? onReview? />`. Tách flip-card + side arrows + swipe + auto-pronounce + keyboard shortcuts + done screen từ StudyMode. Reset state khi `queue` identity đổi. Không đụng tới shared store nào. |
+| `app/notebook/page.tsx` | Bỏ `useRouter` + `useStudySession`. State mới `session: { queue, label } \| null`. Khi user bấm `Ôn`, gọi `flashcardService.studyVocabs(ids)` → `setSession({ queue, label })` → trang chuyển sang **session view full-page** (max-w-2xl, mobile-friendly): nút `← Quay lại sổ tay` + chip Ôn từ sổ tay + gradient title (theo label hoặc số từ đã chọn) + `<FlashcardSession>` ngay bên dưới. Bấm `Thoát` trong session hoặc nút back → set `null` → quay lại browse view + reload notebook (đồng bộ badge status). Day group dùng `bucket.label` ("Hôm nay" / "Hôm qua" / ...) làm session label để học sinh biết đang ôn ngày nào. |
+
+Tại sao **không dùng Dialog**: user chủ yếu trên mobile, dialog trên iOS Safari thường có viewport bug + thanh địa chỉ che footer. State-swap full-page là pattern native-feel, scroll trượt mượt và phím back của trình duyệt trở nên thừa nhưng đỡ.
+
+### 9.10 "Theo ngày" view + multi-select picker
+
+User request: có nhiều từ trong sổ tay & deck — muốn lọc theo ngày để chọn nhanh các từ ôn lại.
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `lib/bucket-by-day.ts` (mới) | Pure util `bucketByDay<T>(items, getDate)` — group theo `YYYY-MM-DD` local, sort newest first, label tiếng Việt thân thiện (`Hôm nay`, `Hôm qua`, `N ngày trước`, `dd/mm/yyyy`). |
+| `app/notebook/page.tsx` | View toggle **Theo ngày ⟷ Lưới**. Group theo `item.created`. Mỗi day-section có checkbox indeterminate ở header (chọn cả nhóm) + nút "Ôn cả nhóm" gọi `studyVocabs(dayIds)`. Mỗi card có checkbox riêng. **Sticky bottom bar** màu foreground hiện khi có selection: `Đã chọn N từ · Ôn ngay · Bỏ chọn`. Đầu trang có CTA `Ôn N từ` (theo selection) hoặc `Ôn tất cả`. |
+| `app/flashcard/page.tsx` — `DeckMode` | Thêm view toggle + multi-select. Group theo `progress.lastReviewedAt ?? progress.nextReviewAt`. Header CTA tự đổi giữa `Ôn (N)` (khi có chọn) và `Ôn cả tab (N)` (khi không). Reset selection khi đổi filter status. |
+| `app/flashcard/page.tsx` — `MasteredMode` | Thêm view toggle. Group theo `progress.lastReviewedAt`. Giữ multi-select hiện hữu cộng thêm day-level checkbox + "Ôn cả nhóm". |
+| `app/flashcard/page.tsx` — `<ViewToggle>` + `<DayHeader>` (helpers) | Shared trong page: toggle `Theo ngày ⟷ Tất cả` + day section header (icon CalendarDays + checkbox indeterminate + count + nút "Ôn cả nhóm"). Tone `sky / emerald / rose` để phối với bối cảnh từng tab. |
+| `app/flashcard/page.tsx` — `<DeckCard>` + `<MasteredCard>` (helpers) | Tách card render ra component riêng để dùng được cả 2 view (byDay & flat). Mỗi card có checkbox + click-row-to-toggle, badge status, nút Ôn ngay, SpeakButton. |
+
+Luồng UX: user vào `/notebook` hoặc `/flashcard` tab Toàn deck / Đã thuộc → mặc định view `Theo ngày` → tick nhanh nguyên ngày (hoặc từng từ) → bấm `Ôn (N)` ở header hoặc sticky bar → mở phiên Flashcard với queue tuỳ chọn (qua `useStudySession`).
+
+### 9.8 UI refresh — gradients + decorative blobs
+
+User feedback: nguyên hệ trắng quá → sống lại bằng colorful gradients + decor blobs, không phá design system Apple.
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `components/decor/decor-blobs.tsx` (mới) | Reusable `<DecorBlobs variant="warm|cool|playful|fresh" />` — 3 motion blobs xếp lệch nhau ở 3 góc, animate `scale + opacity` chậm 12–16s, `blur-3xl`, `pointer-events-none`, `-z-10`. Mỗi variant là 1 bộ palette gradient. |
+| `app/page.tsx` | Landing hero có `<DecorBlobs variant="playful" />` phía sau, headline 1 phần đổi sang `bg-gradient-to-r ... bg-clip-text text-transparent`. CTA button chính dùng gradient sky→indigo + `shadow-lg`. Feature tiles: 6 cards, mỗi card 1 cặp gradient riêng (cool / warm / fresh / amber / fuchsia / violet) + icon vuông gradient sáng + glow trắng góc. Final dark CTA tile có radial-gradient sky+fuchsia ở background. Hero thêm hàng pill "Streak / Leitner / Listen / Word Search / 1v1". |
+| `app/learn/page.tsx` | Header có hàng chip màu (Sparkles primary + Flame amber + Trophy violet — ẩn nếu giá trị = 0). Stat card (3): mỗi card gradient nền + icon vuông gradient + giá trị tô màu tương ứng (rose/emerald/sky) + glow trắng góc. Quick action (6): card gradient corner-glow, icon vuông gradient (sky/rose/emerald/violet/fuchsia/amber); hover `-translate-y-1 + shadow-lg`. BXH section: nền gradient amber+orange, huy chương top 3 dùng gradient. |
+| `app/games/page.tsx` | Index có DecorBlobs playful. Mỗi game tile gradient nền tone-on-tone + icon vuông gradient mạnh hơn + glow gradient blur 3xl ở góc trên phải + emoji to + badge backdrop-blur. Card sự kiện "Sắp có game mới" dạng dashed border. |
+| `app/login/page.tsx`, `app/register/page.tsx` | Background đổi sang gradient page-level (sky→indigo cho login, rose→amber cho register) + DecorBlobs variant tương ứng. |
+| `app/notebook/page.tsx` | DecorBlobs warm + chip header đổi sang gradient rose→pink full màu (icon Heart fill trắng). |
+| `app/flashcard/page.tsx` | Chip header gradient sky→indigo + tiêu đề "Flashcard" dùng `bg-clip-text text-transparent`. Flip card front: gradient sky→indigo soft + blob góc trên phải. Flip card back: gradient emerald→teal soft + blob góc dưới trái. |
+
+Convention sau patch này:
+- Một section "trắng" được phép có **đúng một** decor element (blob hoặc radial-gradient) — không lạm dụng.
+- Gradient text chỉ dùng cho 1 cụm trong tiêu đề chính, không dùng cho body/caption.
+- Icon-vuông-gradient size 9–12 (`size-9` / `size-11` / `size-12`), shadow nhẹ `shadow-md`/`shadow-lg`.
+- Mọi gradient đều có biến thể `dark:` để chế độ tối không bị màu pastel quá chói.
+
+---
+
+## 10. Điểm chưa làm (để bổ sung khi mở module mới)
 
 | Phần PRD chưa làm | Backend nên đặt | Frontend nên đặt |
 | --- | --- | --- |
@@ -324,13 +501,14 @@ npm run build            # → .next/
 | Reset password | Token-based reset, dùng chung infra với verify. SMTP qua nodemailer hoặc dịch vụ ngoài. | trang `/forgot-password`, `/reset-password` |
 | Soạn đề thi thủ công (thay vì sample tự động) | thêm bảng `ExamQuestionPreset` 1-1 hoặc nhiều-nhiều với `Vocabulary`; sửa `exam.startAttempt` ưu tiên preset nếu có | mở rộng dialog admin/exams thêm tab "Chọn câu thủ công" |
 | Arena scale-out (multi-instance) | Thay `Map` in-memory bằng Redis (Hash cho match state, pub/sub để fan-out events). | không cần đổi |
-| Arena history & ELO | Thêm `ArenaMatchEntity` (Postgres) ghi lại mỗi trận, cộng/trừ ELO. | bảng "lịch sử đấu" + chip ELO trong `/profile` |
+| Calendar heatmap streak | — | trang `/streak` đọc từ `useStreak` + cron view (có thể swap sang server-side khi cần đồng bộ multi-device) |
+| Thêm game mới | nếu cần lưu high-score: bảng `GameScoreEntity` đơn giản; nếu không thì offline | gợi ý: Hangman, Anagram, Word match (kéo nối từ ↔ nghĩa) — đều có thể reuse generator pattern của Word Search |
 
 Khi mở module mới: **chỉ cần đọc file này + `backend/SYSTEM.md` + `frontend/SYSTEM.md` + `frontend/DESIGN.md`**, không cần đọc từng file source.
 
 ---
 
-## 9. Convention nhanh
+## 10. Convention nhanh
 
 - Tất cả Nest endpoints là `POST` qua `@ApiPost(path)`.
 - Default route flow: `@Public()` chỉ bỏ qua ApiKeyGuard; `@Allowanonymous()` bỏ qua **cả** ApiKey và JWT (dùng cho auth public).

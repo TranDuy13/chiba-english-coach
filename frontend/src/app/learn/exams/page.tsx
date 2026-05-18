@@ -7,6 +7,7 @@ import { Clock, GraduationCap, Layers, Trophy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { PageHero } from "@/components/shell/page-hero";
 import { examService } from "@/lib/services";
 import { ApiError } from "@/lib/api";
 import type { Exam, ExamLevel } from "@/lib/types";
@@ -48,17 +49,16 @@ export default function ExamCatalogPage() {
   }, [level]);
 
   return (
-    <div className="mx-auto max-w-apple-grid px-md py-lg md:px-lg">
-      <header>
-        <span className="inline-flex items-center gap-1.5 rounded-apple-pill bg-primary/10 px-3 py-1 text-caption-strong text-primary">
-          <GraduationCap className="size-3.5" />
-          Đề thi
-        </span>
-        <h1 className="mt-md text-display-lg tracking-apple">Thư viện bài thi</h1>
-        <p className="mt-1 text-body text-muted-foreground">
-          Mỗi bài thi tự sinh câu hỏi trắc nghiệm từ kho từ vựng. {pending ? "Đang tải..." : `${total} bài thi`}
-        </p>
-      </header>
+    <div className="relative mx-auto max-w-apple-grid px-md py-lg md:px-lg">
+      <PageHero
+        eyebrow="Đề thi"
+        title="Thư viện bài thi"
+        accent="bài thi"
+        description={`Mỗi bài thi tự sinh câu hỏi trắc nghiệm từ kho từ vựng. ${pending ? "Đang tải..." : `${total} bài thi`}`}
+        icon={GraduationCap}
+        tone="emerald"
+        decorVariant="fresh"
+      />
 
       <div className="mt-lg flex gap-1 rounded-apple-pill bg-muted p-1 w-fit">
         {LEVELS.map((lv) => (

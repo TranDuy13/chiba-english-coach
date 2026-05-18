@@ -17,6 +17,27 @@ export interface PublicUser {
   age: number | null;
   address: string | null;
   achievement: AchievementTier;
+  arenaRating: number;
+  arenaWins: number;
+  arenaLosses: number;
+  arenaDraws: number;
+  created: string;
+}
+
+export interface ArenaMatchRow {
+  id: string;
+  matchId: string;
+  playerAId: string;
+  playerADisplayName: string;
+  playerACorrect: number;
+  playerATotalMs: number;
+  playerARatingDelta: number;
+  playerBId: string;
+  playerBDisplayName: string;
+  playerBCorrect: number;
+  playerBTotalMs: number;
+  playerBRatingDelta: number;
+  winnerUserId: string | null;
   created: string;
 }
 
@@ -150,6 +171,27 @@ export interface ArenaMatchFoundPayload {
   questionDurationMs: number;
 }
 
+export interface ArenaAnswerBreakdown {
+  userId: string;
+  displayName: string;
+  /** Text of the choice picked, or null if unanswered. */
+  choice: string | null;
+  correct: boolean;
+  /** ms since the question appeared. null if unanswered. */
+  responseMs: number | null;
+}
+
+export interface ArenaQuestionBreakdown {
+  index: number;
+  vocabularyId: string;
+  prompt: string;
+  phonetic: string | null;
+  correctAnswer: string;
+  answers: ArenaAnswerBreakdown[];
+  /** userId of whoever answered correctly fastest. */
+  fastestCorrectUserId: string | null;
+}
+
 export interface ArenaEndPayload {
   matchId: string;
   scores: {
@@ -160,6 +202,7 @@ export interface ArenaEndPayload {
   }[];
   winnerUserId: string | null;
   reason: string | null;
+  questions: ArenaQuestionBreakdown[];
 }
 
 export interface ExamAttempt {

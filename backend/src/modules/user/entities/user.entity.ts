@@ -50,4 +50,18 @@ export class UserEntity extends AuditEntity {
   /** Địa chỉ — optional free-text address. */
   @Column({ type: "varchar", length: 250, nullable: true })
   address: string | null;
+
+  /** Arena ELO rating — seed at 1000, K-factor 24. */
+  @Index()
+  @Column({ type: "int", default: 1000 })
+  arenaRating: number;
+
+  @Column({ type: "int", default: 0 })
+  arenaWins: number;
+
+  @Column({ type: "int", default: 0 })
+  arenaLosses: number;
+
+  @Column({ type: "int", default: 0 })
+  arenaDraws: number;
 }

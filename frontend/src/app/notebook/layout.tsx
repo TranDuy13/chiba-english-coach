@@ -1,4 +1,5 @@
 import { SiteHeader } from "@/components/shell/site-header";
+import { FeatureDrawer } from "@/components/shell/feature-drawer";
 
 export default function NotebookLayout({
   children,
@@ -9,6 +10,7 @@ export default function NotebookLayout({
     <div className="min-h-screen bg-background flex flex-col">
       <SiteHeader />
       <main className="flex-1">{children}</main>
+      <FeatureDrawer />
     </div>
   );
 }

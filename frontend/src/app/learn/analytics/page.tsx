@@ -10,10 +10,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { LineChart as LineIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { flashcardService } from "@/lib/services";
+import { PageHero } from "@/components/shell/page-hero";
+import { TrendingUp } from "lucide-react";
 import type { FlashcardStats } from "@/lib/types";
 import { ApiError } from "@/lib/api";
 
@@ -61,39 +62,38 @@ export default function AnalyticsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-apple-grid px-md py-lg md:px-lg">
-      <header className="flex items-end justify-between gap-md flex-wrap">
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-apple-pill bg-primary/10 px-3 py-1 text-caption-strong text-primary">
-            <LineIcon className="size-3.5" />
-            Tiến độ học
-          </span>
-          <h1 className="mt-md text-display-lg tracking-apple">
-            Bạn đang đi đúng hướng
-          </h1>
-          <p className="mt-1 text-body text-muted-foreground">
-            {loading
-              ? "Đang tải dữ liệu..."
-              : `${totals.reviewed} lượt ôn trong ${days} ngày qua`}
-          </p>
-        </div>
-        <div className="flex gap-1 rounded-apple-pill bg-muted p-1">
-          {RANGES.map((r) => (
-            <button
-              key={r.value}
-              type="button"
-              onClick={() => setDays(r.value)}
-              className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
-                days === r.value
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground"
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </header>
+    <div className="relative mx-auto max-w-apple-grid px-md py-lg md:px-lg">
+      <PageHero
+        eyebrow="Tiến độ học"
+        title="Bạn đang đi đúng hướng"
+        accent="đúng hướng"
+        description={
+          loading
+            ? "Đang tải dữ liệu..."
+            : `${totals.reviewed} lượt ôn trong ${days} ngày qua`
+        }
+        icon={TrendingUp}
+        tone="emerald"
+        decorVariant="fresh"
+        actions={
+          <div className="flex gap-1 rounded-apple-pill bg-muted p-1">
+            {RANGES.map((r) => (
+              <button
+                key={r.value}
+                type="button"
+                onClick={() => setDays(r.value)}
+                className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
+                  days === r.value
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       <section className="mt-lg grid gap-md md:grid-cols-3">
         <StatCard label="Tổng lượt ôn" value={totals.reviewed} hint={`Trong ${days} ngày qua`} />

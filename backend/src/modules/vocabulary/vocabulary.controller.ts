@@ -1,4 +1,4 @@
-import { Body, Controller, UseGuards } from "@nestjs/common";
+import { Body, Controller, ParseArrayPipe, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 
 import { ApiPost } from "../../common/decorators/api-post.decorator";
@@ -8,10 +8,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { ROLES } from "../../common/constants/role.constant";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 
-import {
-  ModerateAction,
-  VocabularyService,
-} from "./vocabulary.service";
+import { ModerateAction, VocabularyService } from "./vocabulary.service";
 import {
   CreateVocabularyDto,
   UpdateVocabularyDto,
@@ -29,7 +26,10 @@ export class VocabularyController {
   @ApiPost("getPage")
   getPage(@Body() filter: VocabularyDto) {
     // Default: only show approved entries to regular users.
-    return this.service.getPage({ ...filter, status: filter.status ?? "approved" });
+    return this.service.getPage({
+      ...filter,
+      status: filter.status ?? "approved",
+    });
   }
 
   @ApiPost("getById/:id")
@@ -48,11 +48,16 @@ export class VocabularyController {
 
   /** Any authenticated user can contribute. */
   @ApiPost("create")
-  create(
-    @CurrentUser() user: JwtPayload,
-    @Body() dto: CreateVocabularyDto,
-  ) {
+  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateVocabularyDto) {
     return this.service.createForUser(dto, user.sub, user.role);
+  }
+  @ApiPost("insertRange")
+  insertRange(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ParseArrayPipe({ items: CreateVocabularyDto }))
+    dto: CreateVocabularyDto[], // Thêm ParseArrayPipe ở đây
+  ) {
+    return this.service.insertRange(dto, user.sub, user.role);
   }
 
   /** Admin-only updates. */

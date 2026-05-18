@@ -10,6 +10,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DecorBlobs } from "@/components/decor/decor-blobs";
 import { useAuth } from "@/stores/auth.store";
 import { ApiError } from "@/lib/api";
 
@@ -47,7 +48,8 @@ function LoginPageInner() {
   };
 
   return (
-    <main className="min-h-screen grid place-items-center bg-secondary px-md py-section">
+    <main className="relative min-h-screen grid place-items-center bg-gradient-to-br from-sky-50 via-background to-indigo-50 dark:from-sky-500/10 dark:via-background dark:to-indigo-500/10 px-md py-section overflow-hidden">
+      <DecorBlobs variant="cool" />
       <motion.div
         initial={{ y: 12, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}

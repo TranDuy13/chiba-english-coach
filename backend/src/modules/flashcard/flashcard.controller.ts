@@ -44,6 +44,62 @@ export class FlashcardController {
     return this.service.timeseries(user.sub, days);
   }
 
+  /** Paginated list of mastered cards (for the "Đã thuộc" tab). */
+  @ApiPost("mastered")
+  mastered(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: { page?: number; limit?: number },
+  ) {
+    return this.service.mastered(
+      user.sub,
+      body?.page ?? 1,
+      Math.min(200, body?.limit ?? 50),
+    );
+  }
+
+  /** All cards in the learner's deck — used by the "Toàn deck" tab. */
+  @ApiPost("deck")
+  deck(
+    @CurrentUser() user: JwtPayload,
+    @Body()
+    body: {
+      page?: number;
+      limit?: number;
+      status?: "due" | "learning" | "mastered";
+    },
+  ) {
+    return this.service.allInDeck(user.sub, {
+      page: body?.page ?? 1,
+      limit: Math.min(200, body?.limit ?? 50),
+      status: body?.status,
+    });
+  }
+
+  /** Reset selected mastered cards back to box 1 — "Học lại". */
+  @ApiPost("relearn")
+  async relearn(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: { vocabularyIds: string[] },
+  ) {
+    const updated = await this.service.relearn(
+      user.sub,
+      body?.vocabularyIds ?? [],
+    );
+    return { updated };
+  }
+
+  /**
+   * Build a ready-to-study queue from the given vocabularyIds.
+   * Used by the notebook "Ôn tập" button to push items into StudyMode.
+   */
+  @ApiPost("studyVocabs")
+  studyVocabs(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: { vocabularyIds: string[] },
+  ) {
+    return this.service.studyVocabularies(user.sub, body?.vocabularyIds ?? []);
+  }
+
   /** Used by the onboarding flow if the learner has no deck yet. */
   @ApiPost("seed")
   async seed(

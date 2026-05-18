@@ -10,6 +10,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DecorBlobs } from "@/components/decor/decor-blobs";
 import { useAuth } from "@/stores/auth.store";
 import { ApiError } from "@/lib/api";
 
@@ -49,7 +50,8 @@ export default function RegisterPage() {
   };
 
   return (
-    <main className="min-h-screen grid place-items-center bg-secondary px-md py-section">
+    <main className="relative min-h-screen grid place-items-center bg-gradient-to-br from-rose-50 via-background to-amber-50 dark:from-rose-500/10 dark:via-background dark:to-amber-500/10 px-md py-section overflow-hidden">
+      <DecorBlobs variant="warm" />
       <motion.div
         initial={{ y: 12, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}

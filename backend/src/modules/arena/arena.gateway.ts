@@ -66,10 +66,10 @@ export class ArenaGateway implements OnGatewayDisconnect {
     private readonly configService: ConfigService,
   ) {}
 
-  handleDisconnect(client: Socket): void {
-    const ended = this.arenaService.handleDisconnect(client.id);
+  async handleDisconnect(client: Socket): Promise<void> {
+    const ended = await this.arenaService.handleDisconnect(client.id);
     if (ended) {
-      this.emitEnd(ended.result, "Đối thủ đã thoát giữa trận");
+      this.emitEnd(ended.result, "Đối thủ đã thoát giữa trận", ended.socketIds);
     }
   }
 
@@ -166,27 +166,33 @@ export class ArenaGateway implements OnGatewayDisconnect {
     }
     // Each question has its own watchdog timer.
     const t = setTimeout(() => {
-      this.advanceMatch(matchId);
+      void this.advanceMatch(matchId);
     }, ArenaService.config.QUESTION_TIME_MS);
     this.arenaService.attachQuestionTimer(matchId, t);
   }
 
   private scheduleMatchTimer(matchId: string): void {
     const matchTimer = setTimeout(() => {
-      const match = this.arenaService.getMatch(matchId);
-      if (!match) return;
-      const result = this.arenaService.finalize(match);
-      this.emitEnd(result, "Hết thời gian — kết thúc trận");
+      void (async () => {
+        const match = this.arenaService.getMatch(matchId);
+        if (!match) return;
+        // Snapshot socket ids BEFORE finalize wipes the in-memory match.
+        const socketIds = match.players.map((p) => p.socketId);
+        const result = await this.arenaService.finalize(match);
+        this.emitEnd(result, "Hết thời gian — kết thúc trận", socketIds);
+      })();
     }, ArenaService.config.MATCH_TIME_MS);
     this.arenaService.attachTimers(matchId, setTimeout(() => {}, 0), matchTimer);
   }
 
-  private advanceMatch(matchId: string): void {
+  private async advanceMatch(matchId: string): Promise<void> {
     const match = this.arenaService.getMatch(matchId);
     if (!match || match.finished) return;
-    const { next, result } = this.arenaService.advance(matchId);
+    // Snapshot socket ids while the match is still in-memory.
+    const socketIds = match.players.map((p) => p.socketId);
+    const { next, result } = await this.arenaService.advance(matchId);
     if (result) {
-      this.emitEnd(result, null);
+      this.emitEnd(result, null, socketIds);
       return;
     }
     if (next) {
@@ -194,16 +200,25 @@ export class ArenaGateway implements OnGatewayDisconnect {
     }
   }
 
-  private emitEnd(result: ArenaResultPayload, reason: string | null): void {
-    // Resolve socket ids by userId — we already cleaned indexes by then.
-    // Best effort: server.fetchSockets is async, so we broadcast to the room
-    // formed by matchId. We never joined that room; instead, look up via
-    // server.sockets and match against userId stored on the socket.
+  /**
+   * Push the final result to the two players directly via their socketIds —
+   * avoids iterating namespace.sockets (which crashed with `not iterable`
+   * under socket.io's Adapter map) and works even after the match has been
+   * removed from the in-memory index.
+   */
+  private emitEnd(
+    result: ArenaResultPayload,
+    reason: string | null,
+    socketIds: string[],
+  ): void {
     const payload = { ...result, reason };
-    for (const [socketId, socket] of this.server.sockets.sockets) {
-      const userId = (socket.data as { userId?: string }).userId;
-      if (userId && result.scores.some((s) => s.userId === userId)) {
-        this.server.to(socketId).emit(ARENA_EVENTS.END, payload);
+    for (const sid of socketIds) {
+      try {
+        this.server.to(sid).emit(ARENA_EVENTS.END, payload);
+      } catch (err) {
+        this.logger.warn(
+          `Failed to emit arena:end to ${sid}: ${(err as Error).message}`,
+        );
       }
     }
   }

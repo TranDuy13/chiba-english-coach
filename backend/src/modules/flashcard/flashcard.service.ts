@@ -199,6 +199,153 @@ export class FlashcardService {
     return result;
   }
 
+  /**
+   * Paginated list of **every** card in the learner's deck — used by the
+   * "Toàn deck" tab so people can find words they previously added.
+   *
+   * Optional `status` filter narrows the result to one of:
+   *   `due`        — `nextReviewAt <= now` and not mastered
+   *   `learning`   — not yet mastered (any due time)
+   *   `mastered`   — `mastered = true`
+   */
+  async allInDeck(
+    userId: string,
+    opts: {
+      page?: number;
+      limit?: number;
+      status?: "due" | "learning" | "mastered";
+    } = {},
+  ): Promise<{
+    items: FlashcardDue[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const page = opts.page ?? 1;
+    const limit = opts.limit ?? 50;
+    const qb = this.progressRepo
+      .createQueryBuilder("p")
+      .leftJoinAndSelect("p.vocabulary", "v", "v.isDeleted = :d2", { d2: false })
+      .where("p.userId = :userId", { userId })
+      .andWhere("p.isDeleted = :d", { d: false })
+      .orderBy("p.mastered", "ASC")
+      .addOrderBy("p.nextReviewAt", "ASC")
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    if (opts.status === "due") {
+      qb.andWhere("p.mastered = :m", { m: false }).andWhere(
+        "p.nextReviewAt <= :now",
+        { now: new Date() },
+      );
+    } else if (opts.status === "learning") {
+      qb.andWhere("p.mastered = :m", { m: false });
+    } else if (opts.status === "mastered") {
+      qb.andWhere("p.mastered = :m", { m: true });
+    }
+
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      items: rows.map((p) => ({ progress: p, vocabulary: p.vocabulary })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /**
+   * Paginated list of mastered cards (`mastered = true`) for the user.
+   * Joins vocabulary so the FE can render the word + meaning directly.
+   */
+  async mastered(
+    userId: string,
+    page = 1,
+    limit = 50,
+  ): Promise<{
+    items: FlashcardDue[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const qb = this.progressRepo
+      .createQueryBuilder("p")
+      .leftJoinAndSelect("p.vocabulary", "v", "v.isDeleted = :d2", { d2: false })
+      .where("p.userId = :userId", { userId })
+      .andWhere("p.isDeleted = :d", { d: false })
+      .andWhere("p.mastered = :m", { m: true })
+      .orderBy("p.modified", "DESC")
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      items: rows.map((p) => ({ progress: p, vocabulary: p.vocabulary })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /**
+   * Reset selected cards back to "needs practice":
+   * box=1, correctStreak=0, mastered=false, nextReviewAt=now.
+   *
+   * Returns the number of progress rows updated.
+   */
+  async relearn(userId: string, vocabularyIds: string[]): Promise<number> {
+    if (vocabularyIds.length === 0) return 0;
+    const result = await this.progressRepo
+      .createQueryBuilder()
+      .update(FlashcardProgressEntity)
+      .set({
+        box: 1,
+        correctStreak: 0,
+        mastered: false,
+        nextReviewAt: new Date(),
+      })
+      .where("userId = :userId", { userId })
+      .andWhere("vocabularyId IN (:...ids)", { ids: vocabularyIds })
+      .andWhere("isDeleted = :d", { d: false })
+      .execute();
+    return result.affected ?? 0;
+  }
+
+  /**
+   * Ensure the given vocabularies are in the learner's deck, then return
+   * them as ready-to-study `FlashcardDue` rows.
+   *
+   * Used by "Ôn tập" in the notebook page — caller passes the notebook's
+   * vocabularyIds, gets back a queue compatible with the StudyMode UI.
+   * Order is preserved (matches `vocabularyIds`), so the learner reviews
+   * cards in the order they appear in the source list.
+   */
+  async studyVocabularies(
+    userId: string,
+    vocabularyIds: string[],
+  ): Promise<FlashcardDue[]> {
+    if (vocabularyIds.length === 0) return [];
+    await this.addToDeck(userId, vocabularyIds);
+    const rows = await this.progressRepo
+      .createQueryBuilder("p")
+      .leftJoinAndSelect("p.vocabulary", "v", "v.isDeleted = :d2", { d2: false })
+      .where("p.userId = :userId", { userId })
+      .andWhere("p.vocabularyId IN (:...ids)", { ids: vocabularyIds })
+      .andWhere("p.isDeleted = :d", { d: false })
+      .getMany();
+
+    // Preserve caller's ordering.
+    const byId = new Map(rows.map((p) => [p.vocabularyId, p]));
+    return vocabularyIds
+      .map((id) => byId.get(id))
+      .filter((p): p is FlashcardProgressEntity => Boolean(p))
+      .filter((p) => Boolean(p.vocabulary))
+      .map((p) => ({ progress: p, vocabulary: p.vocabulary }));
+  }
+
   /** Pre-fill an empty deck with sampled approved words. */
   async seedDeckIfEmpty(userId: string, sampleSize = 20): Promise<number> {
     const existing = await this.progressRepo.count({
