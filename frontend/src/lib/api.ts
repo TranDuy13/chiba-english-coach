@@ -40,6 +40,74 @@ export class ApiError extends Error {
   }
 }
 
+export const API_BASE_URL = BASE_URL;
+
+/**
+ * Resolve a stored asset URL to something the browser can load.
+ *
+ * Backend stores GridFS audio as a root-relative `/api/v1/exam/audio/<id>`.
+ * Prepend the API origin so `<audio src>` works regardless of which host the
+ * frontend is served from. Absolute http(s) URLs are returned untouched.
+ */
+export function resolveAssetUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  if (/^https?:\/\//i.test(url)) return url;
+  const origin = BASE_URL.replace(/\/api\/v1\/?$/, "");
+  return `${origin}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
+/**
+ * Upload a file as multipart/form-data. `field` is the form-data field name
+ * the backend's `FileInterceptor` expects (e.g. "file"). All other behavior
+ * matches `apiPost`: x-api-key + Bearer auth, envelope-unwrapped response.
+ */
+export async function apiUpload<T = unknown>(
+  path: string,
+  file: File,
+  opts: { field?: string; extras?: Record<string, string> } = {},
+): Promise<T> {
+  const form = new FormData();
+  form.append(opts.field ?? "file", file, file.name);
+  if (opts.extras) {
+    for (const [k, v] of Object.entries(opts.extras)) form.append(k, v);
+  }
+
+  const headers: Record<string, string> = { "x-api-key": API_KEY };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method: "POST",
+    headers,
+    body: form,
+    cache: "no-store",
+  });
+
+  type ApiEnvelope = {
+    success?: boolean;
+    data?: unknown;
+    error?: { message?: string };
+    message?: string;
+  };
+
+  let parsed: ApiEnvelope | null = null;
+  try {
+    parsed = (await res.json()) as ApiEnvelope;
+  } catch {
+    parsed = null;
+  }
+
+  if (!res.ok) {
+    const msg =
+      parsed?.error?.message ??
+      parsed?.message ??
+      `Upload failed (${res.status})`;
+    throw new ApiError(res.status, msg, parsed);
+  }
+
+  return (parsed?.data ?? parsed) as T;
+}
+
 export async function apiPost<T = unknown>(
   path: string,
   body: unknown = {},

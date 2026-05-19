@@ -1,9 +1,14 @@
-import { apiPost } from "@/lib/api";
+import { apiPost, apiUpload } from "@/lib/api";
 import type {
   ArenaMatchRow,
   Exam,
   ExamAttempt,
+  ExamFormat,
   ExamLevel,
+  ExamQuestion,
+  ExamQuestionKind,
+  ExamSection,
+  ExamSectionKind,
   FlashcardDue,
   FlashcardStats,
   HangmanLeaderRow,
@@ -49,6 +54,10 @@ export const vocabularyService = {
     apiPost<{ deleted: boolean }>("/vocabulary/delete/" + id, { id }),
   moderate: (id: string, action: "approve" | "reject" | "hide" | "restore") =>
     apiPost<Vocabulary>("/vocabulary/moderate", { id, action }),
+  statusCounts: () =>
+    apiPost<Record<"all" | "pending" | "approved" | "hidden" | "rejected", number>>(
+      "/vocabulary/statusCounts",
+    ),
 };
 
 export const flashcardService = {
@@ -142,6 +151,7 @@ export const examService = {
     title: string;
     description?: string;
     level?: ExamLevel;
+    format?: ExamFormat;
     topic?: string;
     questionCount?: number;
     choicesPerQuestion?: number;
@@ -153,6 +163,7 @@ export const examService = {
     title?: string;
     description?: string;
     level?: ExamLevel;
+    format?: ExamFormat;
     topic?: string;
     questionCount?: number;
     choicesPerQuestion?: number;
@@ -166,10 +177,58 @@ export const examService = {
     apiPost<ExamAttempt>("/exam/startAttempt", { examId }),
   getAttempt: (attemptId: string) =>
     apiPost<ExamAttempt>("/exam/getAttempt", { attemptId }),
-  submit: (attemptId: string, answers: number[]) =>
-    apiPost<ExamAttempt>("/exam/submitAttempt", { attemptId, answers }),
+  submit: (
+    attemptId: string,
+    answers: number[],
+    essayAnswers?: string[],
+  ) =>
+    apiPost<ExamAttempt>("/exam/submitAttempt", {
+      attemptId,
+      answers,
+      essayAnswers,
+    }),
   myAttempts: (examId?: string) =>
     apiPost<ExamAttempt[]>("/exam/myAttempts", { examId }),
   leaderboard: (examId: string, limit = 20) =>
     apiPost<ExamAttempt[]>("/exam/leaderboard", { examId, limit }),
+
+  // ── Structured exam authoring ─────────────────────────────────────────────
+  listSections: (examId: string) =>
+    apiPost<{ sections: ExamSection[]; questions: ExamQuestion[] }>(
+      "/exam/sections/list",
+      { examId },
+    ),
+  upsertSection: (input: {
+    id?: string;
+    examId: string;
+    kind?: ExamSectionKind;
+    code?: string | null;
+    title: string;
+    instructions?: string | null;
+    audioUrl?: string | null;
+    passage?: string | null;
+    orderIndex?: number;
+  }) => apiPost<ExamSection>("/exam/sections/upsert", input),
+  deleteSection: (id: string) =>
+    apiPost<{ deleted: boolean }>("/exam/sections/delete", { id }),
+  applyTemplate: (examId: string, format: ExamFormat) =>
+    apiPost<{ sections: ExamSection[] }>("/exam/sections/applyTemplate", {
+      examId,
+      format,
+    }),
+  upsertQuestion: (input: {
+    id?: string;
+    sectionId: string;
+    kind?: ExamQuestionKind;
+    prompt: string;
+    choices?: string[];
+    correctIndex?: number;
+    explanation?: string | null;
+    imageUrl?: string | null;
+    orderIndex?: number;
+  }) => apiPost<ExamQuestion>("/exam/questions/upsert", input),
+  deleteQuestion: (id: string) =>
+    apiPost<{ deleted: boolean }>("/exam/questions/delete", { id }),
+  uploadAudio: (file: File) =>
+    apiUpload<{ id: string; url: string }>("/exam/audio/upload", file),
 };

@@ -150,12 +150,24 @@ export interface VocabularyReport {
 // ── Exams ──────────────────────────────────────────────────────────────────
 export type ExamLevel = "beginner" | "intermediate" | "advanced";
 export type AttemptStatus = "in_progress" | "submitted" | "expired";
+export type ExamFormat = "vocab" | "toeic" | "ielts" | "custom";
+
+export type ExamSectionKind =
+  | "listening"
+  | "reading"
+  | "grammar"
+  | "vocabulary"
+  | "writing"
+  | "speaking";
+
+export type ExamQuestionKind = "mcq" | "essay" | "speaking";
 
 export interface Exam {
   id: string;
   title: string;
   description: string | null;
   level: ExamLevel;
+  format: ExamFormat;
   topic: string | null;
   questionCount: number;
   choicesPerQuestion: number;
@@ -166,13 +178,52 @@ export interface Exam {
   modified: string;
 }
 
+export interface ExamSection {
+  id: string;
+  examId: string;
+  orderIndex: number;
+  kind: ExamSectionKind;
+  code: string | null;
+  title: string;
+  instructions: string | null;
+  audioUrl: string | null;
+  passage: string | null;
+}
+
+export interface ExamQuestion {
+  id: string;
+  sectionId: string;
+  orderIndex: number;
+  kind: ExamQuestionKind;
+  prompt: string;
+  choices: string[];
+  correctIndex: number;
+  explanation: string | null;
+  imageUrl: string | null;
+}
+
+export interface ExamSectionSnapshot {
+  sectionId: string | null;
+  kind: ExamSectionKind;
+  code: string | null;
+  title: string;
+  instructions: string | null;
+  audioUrl: string | null;
+  passage: string | null;
+}
+
 export interface ExamQuestionSnapshot {
-  vocabularyId: string;
+  vocabularyId: string | null;
+  questionId: string | null;
+  sectionIndex: number | null;
+  kind: ExamQuestionKind;
   prompt: string;
   phonetic: string | null;
   choices: string[];
   /** -1 while the attempt is in progress (hidden by the server). */
   correctIndex: number;
+  explanation: string | null;
+  imageUrl: string | null;
 }
 
 // ── Arena (Socket.IO 1v1) ──────────────────────────────────────────────────
@@ -232,7 +283,9 @@ export interface ExamAttempt {
   userId: string;
   examId: string;
   questions: ExamQuestionSnapshot[];
+  sections: ExamSectionSnapshot[];
   answers: number[];
+  essayAnswers: string[];
   score: number;
   correctCount: number;
   status: AttemptStatus;

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ListChecks, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ import {
 } from "@/components/ui/table";
 import { Switch } from "@/components/ui/switch";
 import { examService } from "@/lib/services";
-import type { Exam, ExamLevel } from "@/lib/types";
+import type { Exam, ExamFormat, ExamLevel } from "@/lib/types";
 import { ApiError } from "@/lib/api";
 
 const LEVELS: { value: ExamLevel; label: string }[] = [
@@ -35,10 +36,45 @@ const LEVELS: { value: ExamLevel; label: string }[] = [
   { value: "advanced", label: "Nâng cao" },
 ];
 
+const FORMATS: {
+  value: ExamFormat;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: "vocab",
+    label: "Tự sinh từ vựng",
+    hint: "Server tự sinh câu trắc nghiệm từ kho từ đã duyệt theo cấp độ + chủ đề. Không cần soạn câu.",
+  },
+  {
+    value: "toeic",
+    label: "TOEIC",
+    hint: "7 part chuẩn TOEIC (Listening 1-4 + Reading 5-7). Cần soạn nội dung từng phần.",
+  },
+  {
+    value: "ielts",
+    label: "IELTS",
+    hint: "Listening 4 / Reading 3 / Writing 2 / Speaking 3 part. Writing & Speaking lưu bài, admin chấm tay.",
+  },
+  {
+    value: "custom",
+    label: "Tự do",
+    hint: "Admin tự định nghĩa các phần (Listening / Reading / Grammar / ...).",
+  },
+];
+
+const FORMAT_LABEL: Record<ExamFormat, string> = {
+  vocab: "Từ vựng",
+  toeic: "TOEIC",
+  ielts: "IELTS",
+  custom: "Tự do",
+};
+
 interface ExamForm {
   title: string;
   description: string;
   level: ExamLevel;
+  format: ExamFormat;
   topic: string;
   questionCount: number;
   choicesPerQuestion: number;
@@ -50,6 +86,7 @@ const emptyForm: ExamForm = {
   title: "",
   description: "",
   level: "beginner",
+  format: "vocab",
   topic: "",
   questionCount: 10,
   choicesPerQuestion: 4,
@@ -103,6 +140,7 @@ export default function AdminExamsPage() {
       title: exam.title,
       description: exam.description ?? "",
       level: exam.level,
+      format: exam.format ?? "vocab",
       topic: exam.topic ?? "",
       questionCount: exam.questionCount,
       choicesPerQuestion: exam.choicesPerQuestion,
@@ -134,6 +172,7 @@ export default function AdminExamsPage() {
         title: form.title.trim(),
         description: form.description.trim() || undefined,
         level: form.level,
+        format: form.format,
         topic: form.topic.trim() || undefined,
         questionCount: form.questionCount,
         choicesPerQuestion: form.choicesPerQuestion,
@@ -144,8 +183,16 @@ export default function AdminExamsPage() {
         await examService.update({ id: editing.id, ...payload });
         toast.success("Đã cập nhật");
       } else {
-        await examService.create(payload);
-        toast.success("Đã thêm bài thi");
+        const created = await examService.create(payload);
+        toast.success(
+          form.format === "vocab"
+            ? "Đã thêm bài thi"
+            : "Đã thêm — mở tiếp để soạn nội dung từng phần.",
+        );
+        if (form.format !== "vocab") {
+          window.location.href = `/admin/exams/${created.id}/sections`;
+          return;
+        }
       }
       setOpen(false);
       load();
@@ -178,6 +225,7 @@ export default function AdminExamsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Tiêu đề</TableHead>
+              <TableHead>Cấu trúc</TableHead>
               <TableHead>Cấp độ</TableHead>
               <TableHead>Câu</TableHead>
               <TableHead>Thời gian</TableHead>
@@ -188,47 +236,77 @@ export default function AdminExamsPage() {
           <TableBody>
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-muted-foreground py-md">
+                <TableCell colSpan={7} className="text-center text-muted-foreground py-md">
                   {pending ? "Đang tải..." : "Chưa có bài thi nào"}
                 </TableCell>
               </TableRow>
             )}
-            {items.map((e) => (
-              <TableRow key={e.id}>
-                <TableCell className="font-medium">
-                  {e.title}
-                  {e.topic && (
-                    <span className="ml-2 rounded-apple-pill bg-muted px-2 py-0.5 text-fine-print text-muted-foreground">
-                      {e.topic}
+            {items.map((e) => {
+              const format = e.format ?? "vocab";
+              return (
+                <TableRow key={e.id}>
+                  <TableCell className="font-medium">
+                    {e.title}
+                    {e.topic && (
+                      <span className="ml-2 rounded-apple-pill bg-muted px-2 py-0.5 text-fine-print text-muted-foreground">
+                        {e.topic}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className={`rounded-apple-pill px-2 py-0.5 text-fine-print ${
+                        format === "vocab"
+                          ? "bg-sky-100 text-sky-700"
+                          : format === "toeic"
+                            ? "bg-violet-100 text-violet-700"
+                            : format === "ielts"
+                              ? "bg-rose-100 text-rose-700"
+                              : "bg-amber-100 text-amber-700"
+                      }`}
+                    >
+                      {FORMAT_LABEL[format]}
                     </span>
-                  )}
-                </TableCell>
-                <TableCell>{e.level}</TableCell>
-                <TableCell>{e.questionCount}</TableCell>
-                <TableCell>{Math.round(e.durationSec / 60)} phút</TableCell>
-                <TableCell>
-                  <span
-                    className={`rounded-apple-pill px-2 py-0.5 text-fine-print ${
-                      e.isPublished
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-zinc-200 text-zinc-700"
-                    }`}
-                  >
-                    {e.isPublished ? "Đã công bố" : "Nháp"}
-                  </span>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="icon-sm" onClick={() => openEdit(e)} aria-label="Sửa">
-                      <Pencil className="size-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" onClick={() => onDelete(e)} aria-label="Xoá">
-                      <Trash2 className="size-3.5 text-destructive" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+                  </TableCell>
+                  <TableCell>{e.level}</TableCell>
+                  <TableCell>{e.questionCount}</TableCell>
+                  <TableCell>{Math.round(e.durationSec / 60)} phút</TableCell>
+                  <TableCell>
+                    <span
+                      className={`rounded-apple-pill px-2 py-0.5 text-fine-print ${
+                        e.isPublished
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-zinc-200 text-zinc-700"
+                      }`}
+                    >
+                      {e.isPublished ? "Đã công bố" : "Nháp"}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      {format !== "vocab" && (
+                        <Link href={`/admin/exams/${e.id}/sections`}>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Soạn nội dung"
+                            title="Soạn nội dung"
+                          >
+                            <ListChecks className="size-3.5" />
+                          </Button>
+                        </Link>
+                      )}
+                      <Button variant="ghost" size="icon-sm" onClick={() => openEdit(e)} aria-label="Sửa">
+                        <Pencil className="size-3.5" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => onDelete(e)} aria-label="Xoá">
+                        <Trash2 className="size-3.5 text-destructive" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </section>
@@ -250,11 +328,47 @@ export default function AdminExamsPage() {
           <DialogHeader>
             <DialogTitle>{editing ? "Sửa bài thi" : "Thêm bài thi"}</DialogTitle>
             <DialogDescription>
-              Câu hỏi được tự sinh từ kho từ vựng đã duyệt theo cấp độ + chủ đề bạn chọn.
+              {form.format === "vocab"
+                ? "Câu hỏi được tự sinh từ kho từ vựng đã duyệt theo cấp độ + chủ đề bạn chọn."
+                : "Bài thi cấu trúc — sau khi lưu, bạn vào trang soạn nội dung từng phần (audio / đoạn văn / câu hỏi)."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>Cấu trúc bài thi</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {FORMATS.map((opt) => {
+                  const active = form.format === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({ ...f, format: opt.value }))
+                      }
+                      className={`rounded-apple-md border px-3 py-2 text-left transition-colors active:scale-[0.99] ${
+                        active
+                          ? "border-primary bg-primary/5"
+                          : "border-apple-hairline bg-background hover:bg-muted"
+                      }`}
+                    >
+                      <p className="text-body-strong">{opt.label}</p>
+                      <p className="text-fine-print text-muted-foreground">
+                        {opt.hint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+              {editing && (form.format !== editing.format) && (
+                <p className="text-fine-print text-amber-700">
+                  Đổi cấu trúc không tự xoá section cũ. Bạn cần vào trang
+                  &quot;Soạn nội dung&quot; để dọn dẹp / áp template mới.
+                </p>
+              )}
+            </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="title">Tiêu đề *</Label>
               <Input

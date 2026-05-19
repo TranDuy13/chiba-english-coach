@@ -67,6 +67,15 @@ const emptyForm: EditForm = {
   status: "approved",
 };
 
+type StatusCounts = Record<"all" | VocabularyStatus, number>;
+const EMPTY_COUNTS: StatusCounts = {
+  all: 0,
+  pending: 0,
+  approved: 0,
+  hidden: 0,
+  rejected: 0,
+};
+
 export default function AdminVocabularyPage() {
   const [items, setItems] = useState<Vocabulary[]>([]);
   const [total, setTotal] = useState(0);
@@ -74,6 +83,8 @@ export default function AdminVocabularyPage() {
   const [limit] = useState(20);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<VocabularyStatus | "">("");
+  const [levelFilter, setLevelFilter] = useState<VocabularyLevel | "">("");
+  const [counts, setCounts] = useState<StatusCounts>(EMPTY_COUNTS);
   const [pending, startTransition] = useTransition();
 
   const [editing, setEditing] = useState<Vocabulary | null>(null);
@@ -90,6 +101,7 @@ export default function AdminVocabularyPage() {
           limit,
           search: search || undefined,
           status: statusFilter || undefined,
+          level: levelFilter || undefined,
           sortBy: "created",
           sortOrder: "DESC",
         });
@@ -102,10 +114,23 @@ export default function AdminVocabularyPage() {
     });
   };
 
+  const loadCounts = async () => {
+    try {
+      const c = await vocabularyService.statusCounts();
+      setCounts({ ...EMPTY_COUNTS, ...c });
+    } catch {
+      // counts are advisory — silently fall back to zeros
+    }
+  };
+
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, statusFilter]);
+  }, [page, statusFilter, levelFilter]);
+
+  useEffect(() => {
+    loadCounts();
+  }, []);
 
   const openCreate = () => {
     setEditing(null);
@@ -134,6 +159,7 @@ export default function AdminVocabularyPage() {
       await vocabularyService.delete(v.id);
       toast.success("Đã xoá");
       load();
+      loadCounts();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Không xoá được");
     }
@@ -155,9 +181,22 @@ export default function AdminVocabularyPage() {
               : "Đã khôi phục";
       toast.success(label);
       load();
+      loadCounts();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Không cập nhật được");
     }
+  };
+
+  const selectStatus = (next: VocabularyStatus | "") => {
+    if (next === statusFilter) return;
+    setStatusFilter(next);
+    setPage(1);
+  };
+
+  const selectLevel = (next: VocabularyLevel | "") => {
+    if (next === levelFilter) return;
+    setLevelFilter(next);
+    setPage(1);
   };
 
   const onSave = async () => {
@@ -193,6 +232,7 @@ export default function AdminVocabularyPage() {
       }
       setOpen(false);
       load();
+      loadCounts();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Không lưu được");
     } finally {
@@ -223,45 +263,87 @@ export default function AdminVocabularyPage() {
             e.preventDefault();
             load({ reset: true });
           }}
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-col gap-3"
         >
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm từ, nghĩa, chủ đề..."
-              className="h-10 pl-9"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm từ, nghĩa, chủ đề..."
+                className="h-10 pl-9"
+              />
+            </div>
+            <Button type="submit">Tìm</Button>
           </div>
-          <div className="flex gap-1 rounded-apple-pill bg-muted p-1">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("")}
-              className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
-                statusFilter === ""
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground"
-              }`}
-            >
-              Tất cả
-            </button>
-            {STATUSES.map((s) => (
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap gap-1 rounded-apple-pill bg-muted p-1">
               <button
-                key={s.value}
                 type="button"
-                onClick={() => setStatusFilter(s.value)}
+                onClick={() => selectStatus("")}
                 className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
-                  statusFilter === s.value
+                  statusFilter === ""
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground"
                 }`}
               >
-                {s.label}
+                Tất cả
+                <span className="ml-1.5 text-fine-print opacity-70">
+                  {counts.all}
+                </span>
               </button>
-            ))}
+              {STATUSES.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  onClick={() => selectStatus(s.value)}
+                  className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
+                    statusFilter === s.value
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {s.label}
+                  <span className="ml-1.5 text-fine-print opacity-70">
+                    {counts[s.value]}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-apple-pill bg-muted p-1">
+              <span className="px-2 text-fine-print text-muted-foreground">
+                Cấp độ
+              </span>
+              <button
+                type="button"
+                onClick={() => selectLevel("")}
+                className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
+                  levelFilter === ""
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground"
+                }`}
+              >
+                Tất cả
+              </button>
+              {LEVELS.map((lv) => (
+                <button
+                  key={lv.value}
+                  type="button"
+                  onClick={() => selectLevel(lv.value)}
+                  className={`rounded-apple-pill px-3 py-1.5 text-button-utility transition-colors active:scale-95 ${
+                    levelFilter === lv.value
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {lv.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <Button type="submit">Tìm</Button>
         </form>
       </section>
 

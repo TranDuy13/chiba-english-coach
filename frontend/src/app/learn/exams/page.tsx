@@ -105,9 +105,24 @@ export default function ExamCatalogPage() {
                   </p>
                 )}
               </div>
-              <span className="rounded-apple-pill bg-muted px-2 py-0.5 text-fine-print text-muted-foreground">
-                {exam.level}
-              </span>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {exam.format && exam.format !== "vocab" && (
+                  <span
+                    className={`rounded-apple-pill px-2 py-0.5 text-fine-print font-medium ${
+                      exam.format === "toeic"
+                        ? "bg-violet-100 text-violet-700"
+                        : exam.format === "ielts"
+                          ? "bg-rose-100 text-rose-700"
+                          : "bg-amber-100 text-amber-700"
+                    }`}
+                  >
+                    {exam.format.toUpperCase()}
+                  </span>
+                )}
+                <span className="rounded-apple-pill bg-muted px-2 py-0.5 text-fine-print text-muted-foreground">
+                  {exam.level}
+                </span>
+              </div>
             </div>
 
             <div className="mt-md flex items-center gap-3 text-caption text-muted-foreground">

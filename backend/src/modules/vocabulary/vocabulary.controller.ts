@@ -37,6 +37,13 @@ export class VocabularyController {
     return this.service.getById(body.id);
   }
 
+  /** Admin-only: counts grouped by status for the moderation dashboard. */
+  @ApiPost("statusCounts")
+  @Roles(ROLES.ADMIN)
+  statusCounts() {
+    return this.service.getStatusCounts();
+  }
+
   /** Sample N random approved words (used by flashcard onboarding). */
   @ApiPost("sample")
   sample(@Body() body: { limit?: number; topic?: string; level?: string }) {

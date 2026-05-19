@@ -207,6 +207,37 @@ export class VocabularyService extends BasePostgresService<
     return qb.orderBy("RANDOM()").limit(limit).getMany();
   }
 
+  /**
+   * Counts grouped by status (admin moderation dashboard).
+   *
+   * Returns the count of each {@link VocabularyStatus} plus an "all" total.
+   * Statuses with zero rows are still returned (as 0) so the UI can show a
+   * stable tab layout without conditionals.
+   */
+  async getStatusCounts(): Promise<Record<VocabularyStatus | "all", number>> {
+    const rows = await this.ormRepo
+      .createQueryBuilder("v")
+      .select("v.status", "status")
+      .addSelect("COUNT(*)", "count")
+      .where("v.isDeleted = :d", { d: false })
+      .groupBy("v.status")
+      .getRawMany<{ status: VocabularyStatus; count: string }>();
+
+    const result: Record<VocabularyStatus | "all", number> = {
+      all: 0,
+      pending: 0,
+      approved: 0,
+      hidden: 0,
+      rejected: 0,
+    };
+    for (const row of rows) {
+      const n = Number(row.count) || 0;
+      result[row.status] = n;
+      result.all += n;
+    }
+    return result;
+  }
+
   async findByIds(ids: string[]): Promise<VocabularyEntity[]> {
     if (ids.length === 0) return [];
     return this.ormRepo

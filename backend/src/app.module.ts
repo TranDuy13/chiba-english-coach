@@ -23,6 +23,7 @@ import { ReportModule } from "./modules/report/report.module";
 import { ExamModule } from "./modules/exam/exam.module";
 import { ArenaModule } from "./modules/arena/arena.module";
 import { HangmanModule } from "./modules/hangman/hangman.module";
+import { FileModule } from "./modules/file/file.module";
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { HangmanModule } from "./modules/hangman/hangman.module";
     ExamModule,
     ArenaModule,
     HangmanModule,
+    FileModule,
     SeedModule,
   ],
   providers: [

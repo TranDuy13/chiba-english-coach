@@ -12,9 +12,21 @@ import { UserEntity } from "../../user/entities/user.entity";
 export type ExamLevel = "beginner" | "intermediate" | "advanced";
 
 /**
+ * Exam delivery format.
+ *
+ * - `vocab` (legacy default): server samples approved vocabularies at attempt
+ *   start and builds MCQ questions on the fly. No sections.
+ * - `toeic` / `ielts` / `custom`: admin authors **structured** sections +
+ *   questions ahead of time. Sections carry their own audio / passage / kind
+ *   and are snapshotted into the attempt verbatim.
+ */
+export type ExamFormat = "vocab" | "toeic" | "ielts" | "custom";
+
+/**
  * A reusable exam template (admin-configured).
- * Questions are generated at attempt-start time by sampling approved
- * vocabularies — config drives the size, level, and time limit.
+ * For `format = vocab`, questions are generated at attempt-start time by
+ * sampling approved vocabularies. For TOEIC/IELTS/custom, questions live in
+ * `exam_sections` + `exam_questions` and are authored by the admin.
  */
 @Entity({ name: "exams" })
 export class ExamEntity extends AuditEntity {
@@ -30,6 +42,9 @@ export class ExamEntity extends AuditEntity {
 
   @Column({ type: "varchar", length: 16, default: "beginner" })
   level: ExamLevel;
+
+  @Column({ type: "varchar", length: 16, default: "vocab" })
+  format: ExamFormat;
 
   /** Optional topic filter for the vocabulary pool. */
   @Column({ type: "varchar", length: 60, nullable: true })

@@ -11,7 +11,9 @@ Tổng hợp những module/endpoint/UI đã build. Đọc tài liệu này trư
 
 **Round 7**: Game Hangman (Người treo cổ) — đoán chữ cái + 3 gợi ý/lượt + lưu sổ tay khi kết thúc + BXH theo tổng điểm tích lũy (`modules/hangman`)
 
-Cập nhật lần cuối: 2026-05-18.
+**Round 8**: Đề thi cấu trúc TOEIC/IELTS/Custom (admin soạn section + câu hỏi, audio GridFS, Listening/Reading tự chấm MCQ, Writing/Speaking lưu bài chấm tay) + Admin vocabulary filter (đếm theo trạng thái + lọc cấp độ)
+
+Cập nhật lần cuối: 2026-05-19.
 
 ---
 
@@ -603,7 +605,9 @@ Convention sau patch này:
 | --- | --- | --- |
 | Email verification | `modules/auth`: thêm `EmailVerificationToken` schema (Mongo hoặc PG), endpoint `requestVerify / confirmVerify`. Khi chưa verify → chặn `vocabulary/create`. | flow `/verify-email` |
 | Reset password | Token-based reset, dùng chung infra với verify. SMTP qua nodemailer hoặc dịch vụ ngoài. | trang `/forgot-password`, `/reset-password` |
-| Soạn đề thi thủ công (thay vì sample tự động) | thêm bảng `ExamQuestionPreset` 1-1 hoặc nhiều-nhiều với `Vocabulary`; sửa `exam.startAttempt` ưu tiên preset nếu có | mở rộng dialog admin/exams thêm tab "Chọn câu thủ công" |
+| ~~Soạn đề thi thủ công (thay vì sample tự động)~~ | ✅ **Done (Round 8)** — `exam_sections` + `exam_questions`, format TOEIC/IELTS/Custom, `startAttempt` snapshot section khi format ≠ vocab | ✅ `/admin/exams/[id]/sections` editor + take page structured |
+| Admin chấm tay Writing/Speaking | đọc `exam_attempts.essayAnswers` + `questions[i].kind`, endpoint `gradeAttempt` cập nhật `score/correctCount` | trang review attempt list lọc `kind∈{essay,speaking}` + ô nhập điểm |
+| Ghi âm Speaking thật | nhận file audio qua `apiUpload` → lưu URL vào `essayAnswers[i]` | `MediaRecorder` client trong take page |
 | Arena scale-out (multi-instance) | Thay `Map` in-memory bằng Redis (Hash cho match state, pub/sub để fan-out events). | không cần đổi |
 | Calendar heatmap streak | — | trang `/streak` đọc từ `useStreak` + cron view (có thể swap sang server-side khi cần đồng bộ multi-device) |
 | Thêm game mới | nếu cần lưu high-score: bảng `GameScoreEntity` đơn giản; nếu không thì offline | gợi ý: Hangman, Anagram, Word match (kéo nối từ ↔ nghĩa) — đều có thể reuse generator pattern của Word Search |
@@ -630,6 +634,55 @@ Game đoán chữ cái kinh điển, single-player, có **bảng xếp hạng th
 - `lib/types.ts`: thêm `HangmanScoreRow`, `HangmanLeaderRow`. `lib/services.ts`: `hangmanService.{submit,history,leaderboard}`.
 - `app/games/hangman/page.tsx`: source tabs `deck/notebook/store` (lọc từ chỉ A–Z, 3–14 ký tự, dedupe, LRU chống lặp). Bàn phím A–Z bấm chuột + lắng nghe `keydown` vật lý. **`<MonsterChomp>`** — SVG + framer-motion: con quái vật bò lại gần nạn nhân mỗi lần đoán sai (translateX + scale theo `progress`, miệng nhai lặp nhanh dần), sai đủ `max` → nuốt chửng (bụng phình + chân nạn nhân giãy trong miệng); thắng → quái vật bị hạ gục (mắt X + sao xoay), nạn nhân nhảy ăn mừng. Không cần asset ngoài. 6 tim mạng. Nút **Gợi ý (n/3)** reveal 1 chữ ngẫu nhiên chưa đoán (không tính sai). Kết thúc → `hangmanService.submit` + reload BXH; panel hiện word/phonetic/partOfSpeech/meaning/example + nút **Lưu vào sổ tay** (`notebookService.add`) + **Từ tiếp theo**. Sidebar BXH top 10 (crown #1, highlight "(bạn)").
 - `app/games/page.tsx`: thêm card Hangman (tone amber→rose, icon `Spade`), gỡ Hangman khỏi danh sách "sắp có".
+
+---
+
+## 9.x Round 8 — Đề thi cấu trúc TOEIC/IELTS + Admin vocabulary filter
+
+Hai mảng: (A) bài thi cấu trúc thật (không chỉ tự sinh từ vựng) cho phép admin soạn TOEIC/IELTS/Custom với audio + đoạn văn + nhiều loại câu; (B) bổ sung filter cho trang quản lý từ vựng.
+
+### A. Backend — `modules/exam` (mở rộng)
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `entities/exam.entity.ts` | Thêm cột `format: ExamFormat` (`vocab` \| `toeic` \| `ielts` \| `custom`), default `vocab` (backward-compat với mọi đề cũ). |
+| `entities/exam-section.entity.ts` (mới) | `ExamSectionEntity` (`exam_sections`): `examId`, `orderIndex`, `kind` (listening/reading/grammar/vocabulary/writing/speaking), `code` (vd "Part 1"), `title`, `instructions`, `audioUrl`, `passage`. Index `(examId, orderIndex)`. |
+| `entities/exam-question.entity.ts` (mới) | `ExamQuestionEntity` (`exam_questions`): `sectionId`, `orderIndex`, `kind` (`mcq` \| `essay` \| `speaking`), `prompt`, `choices jsonb`, `correctIndex` (-1 nếu không phải MCQ), `explanation`, `imageUrl`. Index `(sectionId, orderIndex)`. |
+| `entities/exam-attempt.entity.ts` | `ExamQuestionSnapshot` mở rộng: thêm `questionId / sectionIndex / kind / explanation / imageUrl`, `vocabularyId` & `phonetic` thành nullable. Thêm `ExamSectionSnapshot`. Attempt thêm cột `sections jsonb` + `essayAnswers jsonb` (song song `answers`). |
+| `exam.templates.ts` (mới) | `EXAM_TEMPLATES: Record<ExamFormat, SectionTemplate[]>` — scaffolding seed sẵn: TOEIC Part 1-7, IELTS Listening 4 / Reading 3 / Writing 2 / Speaking 3, Custom 1 phần. Chỉ seed section rỗng, câu hỏi admin tự soạn. |
+| `exam.service.ts` | `createExam` nhận `format`, format ≠ vocab thì `seedTemplateSections`. Thêm `applyTemplate / listSections / listQuestionsBySections / upsertSection / deleteSection (soft-delete kèm câu hỏi) / upsertQuestion (validate MCQ ≥2 lựa chọn + correctIndex hợp lệ) / deleteQuestion`. `startAttempt` tách `buildVocabAttempt` (cũ) vs `buildStructuredAttempt` (snapshot section + câu theo thứ tự). `submitAttempt` chỉ auto-chấm `kind=mcq` (score theo tỉ lệ MCQ đúng), lưu `essayAnswers` cho admin chấm tay. `getAttemptForLearner` ẩn `correctIndex` + `explanation` khi đang làm. |
+| `exam.controller.ts` | Thêm `POST /exam/sections/{list,upsert,delete,applyTemplate}` + `POST /exam/questions/{upsert,delete}` (`@Roles(ADMIN)` trừ `sections/list`). Audio: `POST /exam/audio/upload` (`@Roles(ADMIN)`, `FileInterceptor("file")` → GridFS, trả `{ id, url }`) + `GET /exam/audio/:id` (`@Allowanonymous()` để thẻ `<audio>` phát được, id ObjectId nên URL khó đoán). |
+| `exam.module.ts` | `TypeOrmModule.forFeature` thêm `ExamSectionEntity, ExamQuestionEntity`; import `FileModule`. |
+| `app.module.ts` | Đăng ký `FileModule` (trước đây chưa được import ở đâu). |
+
+### A. Frontend — `frontend/src`
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `lib/api.ts` | Thêm `apiUpload(path, file)` (multipart/form-data, vẫn gắn `x-api-key` + Bearer, unwrap envelope) + `resolveAssetUrl(url)` (ghép API origin cho audio GridFS `/api/v1/exam/audio/<id>`; URL http(s) tuyệt đối giữ nguyên) + export `API_BASE_URL`. |
+| `lib/types.ts` | Thêm `ExamFormat / ExamSectionKind / ExamQuestionKind / ExamSection / ExamQuestion / ExamSectionSnapshot`; `Exam` thêm `format`; `ExamQuestionSnapshot` mở rộng; `ExamAttempt` thêm `sections` + `essayAnswers`. |
+| `lib/services.ts` | `examService` thêm `format` vào create/update, `submit` nhận thêm `essayAnswers`; thêm `listSections / upsertSection / deleteSection / applyTemplate / upsertQuestion / deleteQuestion / uploadAudio`. |
+| `app/admin/exams/page.tsx` | Dialog tạo/sửa có khối chọn **Cấu trúc** (4 card: vocab/toeic/ielts/custom + hint). Tạo đề cấu trúc → redirect thẳng `/admin/exams/[id]/sections`. Bảng thêm cột "Cấu trúc" (badge màu) + icon `ListChecks` mở trang soạn nội dung (chỉ đề ≠ vocab). |
+| `app/admin/exams/[id]/sections/page.tsx` (mới) | Editor: header (back + tiêu đề + nút "Áp template" + "Thêm phần"). `SectionCard` (draft cục bộ, dirty-check, Lưu phần): chọn kind/code/title/instructions; Listening → upload audio (`uploadAudio`) hoặc dán URL + `<audio>` preview; reading/writing/grammar → textarea đoạn văn/đề. `QuestionList` + `QuestionCard`: kind (mcq/essay/speaking), prompt, imageUrl, MCQ thì list đáp án + radio chọn đúng + thêm/xoá đáp án, explanation. Tất cả gọi service rồi `reload()`. |
+| `app/learn/exams/[id]/page.tsx` | Phát hiện `attempt.sections.length > 0` → **structured mode**: render cuộn theo từng phần (badge kind + code + title + instructions + `<audio>` + đoạn văn), câu MCQ chọn đáp án, câu essay/speaking là `<Textarea>` ghi vào `essayAnswers`. Timer sticky + đếm "đã trả lời". Submit gửi cả `answers` + `essayAnswers`, draft lưu thêm `localStorage[chiba.exam.<id>.essay]`. Done view nhóm review theo section, MCQ tô xanh/đỏ, essay hiện bài làm + "chờ admin chấm" + explanation. Đề `vocab` cũ giữ nguyên flow câu-một-câu. |
+| `app/learn/exams/page.tsx` | Card catalog thêm badge `TOEIC/IELTS/CUSTOM` (màu theo format) cạnh badge cấp độ. |
+
+### B. Admin vocabulary filter — `modules/vocabulary` + `/admin/vocabulary`
+
+| Vị trí | Mô tả |
+| --- | --- |
+| `backend/modules/vocabulary/vocabulary.service.ts` | `getStatusCounts()` — `GROUP BY status` (bỏ soft-deleted), trả `{ all, pending, approved, hidden, rejected }` (zero-fill). |
+| `backend/modules/vocabulary/vocabulary.controller.ts` | `POST /vocabulary/statusCounts` (`@Roles(ADMIN)`). |
+| `frontend/lib/services.ts` | `vocabularyService.statusCounts()`. |
+| `frontend/app/admin/vocabulary/page.tsx` | Tab trạng thái kèm số đếm (refresh sau moderate/xoá/sửa) + dải filter **Cấp độ** (gửi `level` vào `getPage`). Đổi tab/cấp độ reset `page = 1` (sửa bug giữ nguyên trang cũ → có thể rơi vào trang trống). |
+
+### Lưu ý integration
+
+- **Migration**: dev `synchronize: true` → TypeORM tự tạo `exam_sections` / `exam_questions` + cột `exams.format`, `exam_attempts.sections`, `exam_attempts.essayAnswers` khi boot lại. Production phải migration thủ công (CREATE TABLE + ADD COLUMN DEFAULT).
+- **Chấm Writing/Speaking**: hiện chỉ lưu `essayAnswers` trên attempt — chưa có UI admin chấm tay (điểm vẫn theo % MCQ). Khi mở module chấm tay: đọc `exam_attempts.essayAnswers` + `questions[i].kind`, cập nhật `score/correctCount` thủ công.
+- **Speaking**: chưa ghi âm thật — học viên nhập ghi chú/dàn ý vào textarea. Nếu cần ghi âm: thêm `MediaRecorder` client → upload qua `apiUpload` → lưu URL vào `essayAnswers[i]`.
+- **Audio GridFS**: stream qua `GET /exam/audio/:id` `@Allowanonymous()`. Nếu cần bảo vệ chặt hơn: ký URL có hạn hoặc proxy qua token query-param.
+- **Đổi format đề đã có**: `applyTemplate` chỉ **append** section mẫu (không xoá cũ) — UI cảnh báo admin tự dọn.
 
 ---
 
